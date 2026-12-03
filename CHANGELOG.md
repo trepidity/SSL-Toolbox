@@ -6,6 +6,72 @@ All notable changes to ssl-toolbox are documented here.
 
 ## [Unreleased]
 
+### feat: endpoint risk verdict, post-quantum readiness and weak-crypto findings in verify output (`d54b0b5`) — closes #1
+
+Implements EPV-REQ-001, EPV-REQ-002 and EPV-REQ-003 for the CLI. `verify-*` now
+ends with a **Security Assessment** box: a verdict (`AT RISK`, `INTERIM`,
+`NOT AT RISK`), the key-exchange and authentication post-quantum status, a PQ-safe
+yes/no, and one line per finding (legacy protocols, weak ciphers, classical key
+exchange, RSA/EC certificate keys, failed certificate checks). The wording comes
+from core, so the GUI shows the same text. "Negotiated Connection" gains the
+negotiated key exchange group, and HTTPS/LDAPS show a **Post-Quantum Key
+Exchange** box of ML-KEM group probes on every run, not only `--full-scan`.
+Certificate lines read `Public Key: EC P-384 384-bit` instead of `Public Key Bits`.
+
+New opt-in `--fail-on at-risk|interim` on `verify-https`, `verify-ldaps`,
+`verify-smtp` and `verify-sql-server` exits 3 when the verdict is at or above the
+threshold. Findings and the verdict never change the exit status on their own.
+
+**Behaviour changes in the same release:**
+
+- Every `verify-*` command now exits 1 when the connection, STARTTLS/TDS upgrade
+  or TLS handshake fails, with or without `--fail-on`; it used to print the error
+  and exit 0. A script that relied on exit 0 for an unreachable endpoint now sees 1.
+- `--no-verify` now skips the certificate chain (trust) check only, as documented:
+  the hostname and expiry checks still run and an expired or wrong-name
+  certificate yields a `CERTIFICATE_INVALID` finding. The chain line reads
+  `not checked (--no-verify)` in the CLI and the desktop app; the flag reads
+  "Skip certificate chain (trust) validation". Callers that relied on no
+  `validation` result under `--no-verify` now receive one with `chain_valid` unset.
+- Key-exchange status is the group the server negotiated, not the best group it
+  accepts on a probe: a server that picks `x25519` while accepting
+  `X25519MLKEM768` is `Vulnerable` with a `CLASSICAL_KEY_EXCHANGE` finding that
+  names the accepted groups (an endpoint that prefers classical now reads AT RISK).
+- TLS 1.2 DHE key exchange is tiered by the server's DH size
+  (`TlsCheckResult.peer_temp_key_bits`, new, optional): 3072 bits and above is an
+  interim Warning, smaller or unknown stays Critical; the detail reads `DHE <bits>`.
+- The Negotiated Connection box shows `DHE <bits>` for groupless TLS 1.2 DHE and
+  `RSA` for static RSA key exchange (it read `Unknown`); the desktop app's
+  connection panel shows the same text.
+- The audit flag for `--no-verify` is labelled `Chain validation: enabled` or
+  `skipped (--no-verify)` in the saved-report header, the audit change lines
+  (`Chain validation changed from ... to ...`) and the desktop app's History;
+  the stored field name is unchanged.
+- Finding subjects name protocols `TLS 1.2` rather than OpenSSL's `TLSv1.2`;
+  an audit entry recorded before this change may show one changed-finding line.
+- A failed TLS handshake is retried once with the default profile before the
+  legacy fallback, so a transient error no longer yields `LEGACY_ONLY_ENDPOINT`;
+  a failure before the handshake starts (DNS, TCP connect or its timeout) is
+  returned at once, with no retry and no fallback. A negotiated TLS 1.3
+  session proves TLS 1.3 support (no `NO_TLS13`, no redundant probe handshakes).
+- Reports saved with `--out` are plain text without ANSI colour codes; the
+  terminal output keeps its colours.
+- The workspace scan returns at most 200 files: the cap is now checked before
+  each file is added, so one large directory can no longer exceed it.
+
+The audit log now records the key exchange group, PQ-safe, the findings and the
+risk level, and the run-to-run comparison reports changes to them. Entries written
+before this release carry none of these and produce no assessment lines.
+
+Reference [#1](https://github.com/trepidity/SSL-Toolbox/issues/1) for full context.
+
+### docs: governing documents migrated to project records
+
+`ARCHITECTURE.md`, `CONTRIBUTING.md` rules and the hive design are now records
+under `docs/domains/` (domains ARC, CSR, PFX, EPV, FMT, CA, WFL; index in
+`docs/domains/README.md`). `ARCHITECTURE.md` moved to `docs/history/` with a
+section-to-record map; the user manual moved to `docs/guides/USER_MANUAL.md`.
+Code comments cite record IDs instead of `ARCHITECTURE.md` sections.
 ### fix: CI builds the GUI crate on Linux (`1be6c61`) — closes #3
 
 CI failed at Clippy and coverage on every run since 2026-08-14 because the Linux runner lacked the GTK/WebKit libraries the Tauri GUI crate links. Both jobs now install them and build the GUI frontend (which also runs its typecheck) before the cargo steps, and `base64_decode` in core no longer trips the `clippy::question_mark` lint of current stable Rust.
@@ -20,7 +86,7 @@ search: filling in dates for a 25-row page drops from 50 requests to 26.
 work now is the whole point of it.
 
 CA requests also gained a 30-second timeout. They previously had none, against
-ARCHITECTURE.md §12.10 — a stalled connection hung the desktop app with no way
+ARC-REQ-010 — a stalled connection hung the desktop app with no way
 out but force-quitting it.
 
 ### feat: find a certificate the CA has already issued

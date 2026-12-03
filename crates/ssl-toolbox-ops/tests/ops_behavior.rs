@@ -1,4 +1,4 @@
-//! Behavior tests driven through the ops executor seam (ARCHITECTURE.md §2.7).
+//! Behavior tests driven through the ops executor seam (ARC-SPEC-009).
 //!
 //! These cover the decisions the executor makes that `ssl-toolbox-core` does
 //! not: when a private key may be created implicitly, when a passphrase is
@@ -492,6 +492,10 @@ fn sample_verification() -> ssl_toolbox_ops::ops::EndpointVerification {
             cipher_scan: Vec::new(),
             validation: None,
             chain_sent_out_of_order: false,
+            key_exchange_group: None,
+            pq_group_probes: Vec::new(),
+            peer_temp_key_bits: None,
+            assessment: Default::default(),
         },
         audit: ValidationAuditEntry {
             timestamp_secs: 1_704_067_200,

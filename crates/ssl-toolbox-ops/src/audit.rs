@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use ssl_toolbox_core::{CertValidation, TlsCheckResult};
+use ssl_toolbox_core::{CertValidation, RiskLevel, TlsCheckResult};
 
 use crate::workflow::ActionKind;
 
@@ -43,6 +43,19 @@ pub struct ValidationSnapshot {
     pub supported_tls_versions: Vec<String>,
     pub cipher_support_by_protocol: Vec<ProtocolCipherSupport>,
     pub validation: Option<ValidationSnapshotSummary>,
+    /// True for snapshots that carry the assessment fields below; false for
+    /// entries written before they existed, which are never compared on them.
+    #[serde(default)]
+    pub assessment_recorded: bool,
+    #[serde(default)]
+    pub key_exchange_group: Option<String>,
+    #[serde(default)]
+    pub pq_safe: bool,
+    /// `"<CODE> <subject>"`, sorted.
+    #[serde(default)]
+    pub finding_codes: Vec<String>,
+    #[serde(default)]
+    pub risk_level: Option<RiskLevel>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,6 +228,20 @@ fn snapshot_from_result(result: &TlsCheckResult) -> ValidationSnapshot {
             })
             .collect(),
         validation: result.validation.as_ref().map(validation_summary),
+        assessment_recorded: true,
+        key_exchange_group: result.key_exchange_group.clone(),
+        pq_safe: result.assessment.pq.pq_safe,
+        finding_codes: {
+            let mut codes = result
+                .assessment
+                .findings
+                .iter()
+                .map(|finding| format!("{} {}", finding.code, finding.subject))
+                .collect::<Vec<_>>();
+            codes.sort();
+            codes
+        },
+        risk_level: Some(result.assessment.risk.level),
     }
 }
 
@@ -263,9 +290,9 @@ fn build_comparison(
     }
     if previous.certificate_validation_requested != certificate_validation_requested {
         changes.push(format!(
-            "Certificate validation request changed from {} to {}.",
-            bool_label(previous.certificate_validation_requested),
-            bool_label(certificate_validation_requested)
+            "Chain validation changed from {} to {}.",
+            chain_validation_label(previous.certificate_validation_requested),
+            chain_validation_label(certificate_validation_requested)
         ));
     }
     if previous.full_scan != full_scan {
@@ -407,6 +434,57 @@ fn compare_successful_results(
         current.validation.as_ref(),
         changes,
     );
+    if previous.assessment_recorded && current.assessment_recorded {
+        compare_assessment(previous, current, changes);
+    }
+    if let (Some(previous), Some(current)) = (previous.risk_level, current.risk_level)
+        && previous != current
+    {
+        changes.push(format!(
+            "Risk level changed from {} to {}.",
+            risk_label(previous),
+            risk_label(current)
+        ));
+    }
+}
+
+fn compare_assessment(
+    previous: &ValidationSnapshot,
+    current: &ValidationSnapshot,
+    changes: &mut Vec<String>,
+) {
+    if previous.key_exchange_group != current.key_exchange_group {
+        changes.push(format!(
+            "Key exchange group changed from {} to {}.",
+            previous.key_exchange_group.as_deref().unwrap_or("none"),
+            current.key_exchange_group.as_deref().unwrap_or("none")
+        ));
+    }
+    if previous.pq_safe != current.pq_safe {
+        changes.push(format!(
+            "PQ-safe changed from {} to {}.",
+            yes_no(previous.pq_safe),
+            yes_no(current.pq_safe)
+        ));
+    }
+    compare_set(
+        "Security findings",
+        &previous.finding_codes,
+        &current.finding_codes,
+        changes,
+    );
+}
+
+fn risk_label(level: RiskLevel) -> &'static str {
+    match level {
+        RiskLevel::AtRisk => "at risk",
+        RiskLevel::Interim => "interim",
+        RiskLevel::NotAtRisk => "not at risk",
+    }
+}
+
+fn yes_no(value: bool) -> &'static str {
+    if value { "yes" } else { "no" }
 }
 
 fn compare_option(label: &str, previous: &str, current: &str, changes: &mut Vec<String>) {
@@ -585,6 +663,16 @@ fn status_label(status: ValidationAuditStatus) -> &'static str {
     }
 }
 
+/// EPV-ADR-032: what the `certificate_validation_requested` field means to a
+/// reader. `--no-verify` skips the chain check only.
+pub fn chain_validation_label(requested: bool) -> &'static str {
+    if requested {
+        "enabled"
+    } else {
+        "skipped (--no-verify)"
+    }
+}
+
 fn bool_label(value: bool) -> &'static str {
     if value { "enabled" } else { "disabled" }
 }
@@ -596,8 +684,9 @@ fn squash_whitespace(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use ssl_toolbox_core::{
-        CertDetails, CertValidation, CipherInfo, TlsCheckResult, TlsCipherScanResult,
-        TlsVersionProbeResult, ValidationResult,
+        CertDetails, CertValidation, CipherInfo, CryptoAssessment, EndpointRisk, FindingCategory,
+        FindingSeverity, PqReadiness, PqStatus, RiskLevel, SecurityFinding, TlsCheckResult,
+        TlsCipherScanResult, TlsVersionProbeResult, ValidationResult,
     };
 
     use super::*;
@@ -622,6 +711,8 @@ mod tests {
                 issuer: "Example Issuer".to_string(),
                 signature_algorithm: "sha256WithRSAEncryption".to_string(),
                 public_key_bits: 2048,
+                public_key_algorithm: String::new(),
+                public_key_curve: None,
                 serial_number: "01".to_string(),
                 sha1_fingerprint: "sha1".to_string(),
                 sha256_fingerprint: "sha256-a".to_string(),
@@ -661,7 +752,225 @@ mod tests {
                 }),
             }),
             chain_sent_out_of_order: false,
+            key_exchange_group: None,
+            pq_group_probes: Vec::new(),
+            peer_temp_key_bits: None,
+            assessment: Default::default(),
         }
+    }
+
+    fn finding(code: &str, severity: FindingSeverity, subject: &str) -> SecurityFinding {
+        SecurityFinding {
+            code: code.to_string(),
+            severity,
+            category: FindingCategory::KeyExchange,
+            subject: subject.to_string(),
+            message: "message".to_string(),
+        }
+    }
+
+    fn assessed_result(
+        group: &str,
+        pq_safe: bool,
+        level: RiskLevel,
+        findings: Vec<SecurityFinding>,
+    ) -> TlsCheckResult {
+        let mut result = sample_result();
+        result.key_exchange_group = Some(group.to_string());
+        result.assessment = CryptoAssessment {
+            findings,
+            pq: PqReadiness {
+                key_exchange: PqStatus::Vulnerable,
+                key_exchange_detail: String::new(),
+                authentication: PqStatus::Vulnerable,
+                authentication_detail: String::new(),
+                pq_safe,
+                negotiated_key_exchange: String::new(),
+            },
+            risk: EndpointRisk {
+                level,
+                at_risk: level == RiskLevel::AtRisk,
+                reasons: Vec::new(),
+            },
+        };
+        result
+    }
+
+    fn entry_for(
+        result: &TlsCheckResult,
+        previous: Option<&ValidationAuditEntry>,
+    ) -> ValidationAuditEntry {
+        build_success_entry(
+            ActionKind::VerifyHttps,
+            "ldap.example.com",
+            636,
+            true,
+            false,
+            result,
+            previous,
+        )
+    }
+
+    /// Strip the assessment fields the way an entry written before this
+    /// feature lacks them.
+    fn legacy_entry(entry: &ValidationAuditEntry) -> ValidationAuditEntry {
+        let mut json = serde_json::to_value(entry).unwrap();
+        let snapshot = json["result"].as_object_mut().unwrap();
+        for key in [
+            "assessment_recorded",
+            "key_exchange_group",
+            "pq_safe",
+            "finding_codes",
+            "risk_level",
+        ] {
+            assert!(snapshot.remove(key).is_some(), "snapshot lacks {key}");
+        }
+        serde_json::from_value(json).unwrap()
+    }
+
+    /// EPV-SPEC-001 V-4: the snapshot records the assessment.
+    #[test]
+    fn snapshot_records_group_pq_safe_sorted_finding_codes_and_risk() {
+        let result = assessed_result(
+            "X25519",
+            false,
+            RiskLevel::AtRisk,
+            vec![
+                finding("NO_TLS13", FindingSeverity::Warning, "TLS 1.3"),
+                finding(
+                    "CLASSICAL_KEY_EXCHANGE",
+                    FindingSeverity::Critical,
+                    "X25519",
+                ),
+            ],
+        );
+
+        let snapshot = entry_for(&result, None).result.unwrap();
+
+        assert!(snapshot.assessment_recorded);
+        assert_eq!(snapshot.key_exchange_group.as_deref(), Some("X25519"));
+        assert!(!snapshot.pq_safe);
+        assert_eq!(
+            snapshot.finding_codes,
+            vec![
+                "CLASSICAL_KEY_EXCHANGE X25519".to_string(),
+                "NO_TLS13 TLS 1.3".to_string()
+            ]
+        );
+        assert_eq!(snapshot.risk_level, Some(RiskLevel::AtRisk));
+    }
+
+    /// EPV-SPEC-001 V-4: an entry without assessment fields produces no
+    /// assessment lines, even against a current run that has findings.
+    #[test]
+    fn old_entry_without_assessment_fields_yields_no_assessment_comparison() {
+        let previous = legacy_entry(&entry_for(&sample_result(), None));
+        assert!(!previous.result.as_ref().unwrap().assessment_recorded);
+        assert_eq!(previous.result.as_ref().unwrap().risk_level, None);
+
+        let current_result = assessed_result(
+            "X25519",
+            false,
+            RiskLevel::AtRisk,
+            vec![finding(
+                "CLASSICAL_KEY_EXCHANGE",
+                FindingSeverity::Critical,
+                "X25519",
+            )],
+        );
+        let current = entry_for(&current_result, Some(&previous));
+
+        assert_eq!(
+            current.comparison.changes,
+            vec!["No material changes detected compared with the previous recorded run."]
+        );
+    }
+
+    /// EPV-SPEC-001 V-4: exact lines for group, PQ-safe and findings.
+    #[test]
+    fn comparison_reports_group_pq_safe_and_finding_changes() {
+        let previous = entry_for(
+            &assessed_result(
+                "X25519",
+                false,
+                RiskLevel::AtRisk,
+                vec![finding(
+                    "CLASSICAL_KEY_EXCHANGE",
+                    FindingSeverity::Critical,
+                    "X25519",
+                )],
+            ),
+            None,
+        );
+        let current = entry_for(
+            &assessed_result(
+                "X25519MLKEM768",
+                true,
+                RiskLevel::AtRisk,
+                vec![finding(
+                    "PQ_KEY_EXCHANGE",
+                    FindingSeverity::Info,
+                    "X25519MLKEM768",
+                )],
+            ),
+            Some(&previous),
+        );
+
+        assert_eq!(
+            current.comparison.changes,
+            vec![
+                "Key exchange group changed from X25519 to X25519MLKEM768.".to_string(),
+                "PQ-safe changed from no to yes.".to_string(),
+                "Security findings changed: added PQ_KEY_EXCHANGE X25519MLKEM768; removed CLASSICAL_KEY_EXCHANGE X25519."
+                    .to_string(),
+            ]
+        );
+    }
+
+    /// EPV-SPEC-002 V-5: a risk change, with the exact line and labels.
+    #[test]
+    fn comparison_reports_risk_level_change() {
+        let at_risk = entry_for(
+            &assessed_result("X25519", false, RiskLevel::AtRisk, Vec::new()),
+            None,
+        );
+        let interim = entry_for(
+            &assessed_result("X25519", false, RiskLevel::Interim, Vec::new()),
+            Some(&at_risk),
+        );
+        assert_eq!(
+            interim.comparison.changes,
+            vec!["Risk level changed from at risk to interim.".to_string()]
+        );
+
+        let clear = entry_for(
+            &assessed_result("X25519", false, RiskLevel::NotAtRisk, Vec::new()),
+            Some(&interim),
+        );
+        assert_eq!(
+            clear.comparison.changes,
+            vec!["Risk level changed from interim to not at risk.".to_string()]
+        );
+    }
+
+    /// EPV-SPEC-002 V-5: an old entry (risk None) yields no risk line.
+    #[test]
+    fn old_entry_without_risk_level_yields_no_risk_line() {
+        let mut previous = entry_for(
+            &assessed_result("X25519", false, RiskLevel::AtRisk, Vec::new()),
+            None,
+        );
+        previous.result.as_mut().unwrap().risk_level = None;
+
+        let current = entry_for(
+            &assessed_result("X25519", false, RiskLevel::AtRisk, Vec::new()),
+            Some(&previous),
+        );
+
+        assert_eq!(
+            current.comparison.changes,
+            vec!["No material changes detected compared with the previous recorded run."]
+        );
     }
 
     #[test]
@@ -735,6 +1044,44 @@ mod tests {
                 .changes
                 .iter()
                 .any(|item| item.contains("Supported TLS versions changed"))
+        );
+    }
+
+    /// EPV-ADR-032: the validation flag is reported as chain validation.
+    #[test]
+    fn comparison_reports_chain_validation_change_with_the_adr_032_label() {
+        let previous = build_success_entry(
+            ActionKind::VerifyHttps,
+            "example.com",
+            443,
+            true,
+            false,
+            &sample_result(),
+            None,
+        );
+        let current = build_success_entry(
+            ActionKind::VerifyHttps,
+            "example.com",
+            443,
+            false,
+            false,
+            &sample_result(),
+            Some(&previous),
+        );
+
+        assert!(
+            current.comparison.changes.contains(
+                &"Chain validation changed from enabled to skipped (--no-verify).".to_string()
+            ),
+            "{:?}",
+            current.comparison.changes
+        );
+        assert!(
+            !current
+                .comparison
+                .changes
+                .iter()
+                .any(|item| item.contains("Certificate validation request"))
         );
     }
 

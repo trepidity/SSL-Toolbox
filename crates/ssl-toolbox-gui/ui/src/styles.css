@@ -623,6 +623,10 @@ button.ghost {
   color: var(--danger);
 }
 
+.check-row.skipped .mark {
+  color: var(--text-secondary);
+}
+
 .check-row .detail {
   color: var(--text-secondary);
   font-size: 12.5px;

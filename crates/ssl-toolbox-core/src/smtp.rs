@@ -4,9 +4,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
-use crate::validation::validate_peer_cert;
-use crate::x509_utils::{collect_peer_chain_report, x509_to_cert_details, x509_to_pem_string};
-use crate::{CipherInfo, TlsCheckResult};
+use crate::TlsCheckResult;
+use crate::tls::check_result_from_tls_stream;
 
 /// Read lines from the SMTP server until we get a line where the 4th char is a space
 /// (indicating end of multi-line response), or a single-line response.
@@ -93,53 +92,8 @@ pub fn connect_and_check_smtp(host: &str, port: u16, verify: bool) -> Result<Tls
         .connect(host, tcp)
         .context("TLS handshake after STARTTLS failed")?;
 
-    let ssl = ssl_stream.ssl();
-
-    let cipher = if let Some(current) = ssl.current_cipher() {
-        CipherInfo {
-            name: current.name().to_string(),
-            bits: current.bits().secret,
-            protocol: ssl.version_str().to_string(),
-        }
-    } else {
-        CipherInfo {
-            name: "Unknown".to_string(),
-            bits: 0,
-            protocol: ssl.version_str().to_string(),
-        }
-    };
-
-    let peer_chain = collect_peer_chain_report(ssl);
-    let cert_chain = peer_chain
-        .chain
-        .iter()
-        .map(|cert| x509_to_cert_details(cert.as_ref()))
-        .collect();
-    let cert_chain_pem = peer_chain
-        .chain
-        .iter()
-        .map(|cert| x509_to_pem_string(cert.as_ref()))
-        .collect::<Result<Vec<_>>>()?;
-
-    let validation = if verify {
-        Some(validate_peer_cert(ssl, host))
-    } else {
-        None
-    };
-
     // SMTP STARTTLS doesn't easily support TLS version probing
-    // (would need to reconnect and redo the SMTP handshake for each version)
-    let version_support = Vec::new();
-
-    Ok(TlsCheckResult {
-        host: host.to_string(),
-        port,
-        cipher,
-        cert_chain,
-        cert_chain_pem,
-        version_support,
-        cipher_scan: Vec::new(),
-        validation,
-        chain_sent_out_of_order: peer_chain.sent_out_of_order,
-    })
+    // (would need to reconnect and redo the SMTP handshake for each version),
+    // so the result carries the negotiated connection and its assessment only.
+    check_result_from_tls_stream(&ssl_stream, host, port, verify)
 }

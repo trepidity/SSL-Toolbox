@@ -12,8 +12,8 @@
 //!   stray log line.
 //!
 //! It does *not* protect against a compromised front-end, an attacker with
-//! debugger access, or the OS swapping the process out. See ARCHITECTURE.md
-//! §11 for what is and is not in scope.
+//! debugger access, or the OS swapping the process out. See ARC-REQ-009
+//! for what is and is not in scope.
 
 use serde::{Deserialize, Deserializer};
 use zeroize::{Zeroize, ZeroizeOnDrop};

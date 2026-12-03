@@ -4,17 +4,18 @@
 //! passphrases the operation needs, hands a single [`OpRequest`] to
 //! `ssl-toolbox-ops`, and renders the structured result for a terminal. All
 //! orchestration lives in the ops crate so the CLI and the GUI cannot drift
-//! apart (ARCHITECTURE.md §2.1a, §10.6).
+//! apart (ARC-SPEC-003, ARC-REQ-007).
 
 mod display;
 
 use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use cliclack::{confirm, input, password, select};
 use dotenvy::dotenv;
 use std::path::Path;
+use std::process::ExitCode;
 
-use ssl_toolbox_core::{ConfigInputs, CsrDefaults, SanKind, SanName};
+use ssl_toolbox_core::{ConfigInputs, CsrDefaults, RiskLevel, SanKind, SanName};
 use ssl_toolbox_ops::endpoint::{EndpointProtocol, format_connect_target};
 use ssl_toolbox_ops::ops::{LdapConfigTest, OpOutcome, OpRequest, OpResult};
 use ssl_toolbox_ops::secret::Secret;
@@ -151,7 +152,7 @@ enum Commands {
         host: String,
         #[arg(short, long, default_value = "443")]
         port: u16,
-        /// Skip certificate validation
+        /// Skip certificate chain (trust) validation
         #[arg(long)]
         no_verify: bool,
         /// Probe each protocol version against the locally testable cipher-suite set
@@ -160,6 +161,9 @@ enum Commands {
         /// Save results to a file
         #[arg(short, long)]
         out: Option<String>,
+        /// Exit with status 3 when the endpoint risk is at or above this level
+        #[arg(long, value_enum, value_name = "LEVEL")]
+        fail_on: Option<FailOn>,
         /// Export returned certificate chain as one PEM file per certificate into DIR
         #[arg(long, value_name = "DIR")]
         export_certs: Option<String>,
@@ -170,7 +174,7 @@ enum Commands {
         host: String,
         #[arg(short, long, default_value = "636")]
         port: u16,
-        /// Skip certificate validation
+        /// Skip certificate chain (trust) validation
         #[arg(long)]
         no_verify: bool,
         /// Probe each protocol version against the locally testable cipher-suite set
@@ -191,6 +195,9 @@ enum Commands {
         /// Save results to a file
         #[arg(short, long)]
         out: Option<String>,
+        /// Exit with status 3 when the endpoint risk is at or above this level
+        #[arg(long, value_enum, value_name = "LEVEL")]
+        fail_on: Option<FailOn>,
         /// Export returned certificate chain as one PEM file per certificate into DIR
         #[arg(long, value_name = "DIR")]
         export_certs: Option<String>,
@@ -201,12 +208,15 @@ enum Commands {
         host: String,
         #[arg(short, long, default_value = "587")]
         port: u16,
-        /// Skip certificate validation
+        /// Skip certificate chain (trust) validation
         #[arg(long)]
         no_verify: bool,
         /// Save results to a file
         #[arg(short, long)]
         out: Option<String>,
+        /// Exit with status 3 when the endpoint risk is at or above this level
+        #[arg(long, value_enum, value_name = "LEVEL")]
+        fail_on: Option<FailOn>,
     },
     /// Verify the certificate SQL Server presents after TDS encryption negotiation
     VerifySqlServer {
@@ -214,12 +224,15 @@ enum Commands {
         host: String,
         #[arg(short, long, default_value = "1433")]
         port: u16,
-        /// Skip certificate validation
+        /// Skip certificate chain (trust) validation
         #[arg(long)]
         no_verify: bool,
         /// Save results to a file
         #[arg(short, long)]
         out: Option<String>,
+        /// Exit with status 3 when the endpoint risk is at or above this level
+        #[arg(long, value_enum, value_name = "LEVEL")]
+        fail_on: Option<FailOn>,
         /// Export returned certificate chain as one PEM file per certificate into DIR
         #[arg(long, value_name = "DIR")]
         export_certs: Option<String>,
@@ -341,13 +354,40 @@ enum CaCommands {
     TestConnection,
 }
 
-fn main() -> Result<()> {
+/// Risk threshold for `--fail-on` (EPV-ADR-004). Exit codes only change when
+/// the operator opts in with this flag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum FailOn {
+    /// Exit when the endpoint is at risk
+    AtRisk,
+    /// Exit when the endpoint is at risk or interim
+    Interim,
+}
+
+impl FailOn {
+    fn lowest_failing_level(self) -> RiskLevel {
+        match self {
+            FailOn::AtRisk => RiskLevel::AtRisk,
+            FailOn::Interim => RiskLevel::Interim,
+        }
+    }
+}
+
+/// Exit status of a `--fail-on` run that tripped its threshold.
+const EXIT_RISK_THRESHOLD: u8 = 3;
+
+/// True when `level` is at or above the `--fail-on` threshold.
+fn fail_on_triggered(threshold: Option<FailOn>, level: RiskLevel) -> bool {
+    threshold.is_some_and(|threshold| level >= threshold.lowest_failing_level())
+}
+
+fn main() -> Result<ExitCode> {
     let _ = dotenv();
     let cli = Cli::parse();
     execute_command(cli.command, cli.debug)
 }
 
-fn execute_command(cmd: Commands, debug: bool) -> Result<()> {
+fn execute_command(cmd: Commands, debug: bool) -> Result<ExitCode> {
     match cmd {
         Commands::Key { key, password: pw } => {
             let password = match pw {
@@ -480,7 +520,7 @@ fn execute_command(cmd: Commands, debug: bool) -> Result<()> {
             print_config_summary(&inputs, &output_path);
             if !confirm("Write this config file?").interact()? {
                 println!("Cancelled.");
-                return Ok(());
+                return Ok(ExitCode::SUCCESS);
             }
 
             report(ssl_toolbox_ops::run(OpRequest::GenerateConfig {
@@ -535,9 +575,10 @@ fn execute_command(cmd: Commands, debug: bool) -> Result<()> {
             no_verify,
             full_scan,
             out,
+            fail_on,
             export_certs,
         } => {
-            verify(
+            return verify(
                 EndpointProtocol::Https,
                 host,
                 port,
@@ -547,7 +588,8 @@ fn execute_command(cmd: Commands, debug: bool) -> Result<()> {
                 export_certs,
                 None,
                 out,
-            )?;
+                fail_on,
+            );
         }
 
         Commands::VerifyLdaps {
@@ -560,6 +602,7 @@ fn execute_command(cmd: Commands, debug: bool) -> Result<()> {
             ldap_bind_dn,
             ldap_bind_password,
             out,
+            fail_on,
             export_certs,
         } => {
             let probe = if ldap_config_test {
@@ -579,7 +622,7 @@ fn execute_command(cmd: Commands, debug: bool) -> Result<()> {
                 None
             };
 
-            verify(
+            return verify(
                 EndpointProtocol::Ldaps,
                 host,
                 port,
@@ -589,7 +632,8 @@ fn execute_command(cmd: Commands, debug: bool) -> Result<()> {
                 export_certs,
                 probe,
                 out,
-            )?;
+                fail_on,
+            );
         }
 
         Commands::VerifySmtp {
@@ -597,8 +641,9 @@ fn execute_command(cmd: Commands, debug: bool) -> Result<()> {
             port,
             no_verify,
             out,
+            fail_on,
         } => {
-            verify(
+            return verify(
                 EndpointProtocol::Smtp,
                 host,
                 port,
@@ -608,7 +653,8 @@ fn execute_command(cmd: Commands, debug: bool) -> Result<()> {
                 None,
                 None,
                 out,
-            )?;
+                fail_on,
+            );
         }
 
         Commands::VerifySqlServer {
@@ -616,9 +662,10 @@ fn execute_command(cmd: Commands, debug: bool) -> Result<()> {
             port,
             no_verify,
             out,
+            fail_on,
             export_certs,
         } => {
-            verify(
+            return verify(
                 EndpointProtocol::SqlServer,
                 host,
                 port,
@@ -628,7 +675,8 @@ fn execute_command(cmd: Commands, debug: bool) -> Result<()> {
                 export_certs,
                 None,
                 out,
-            )?;
+                fail_on,
+            );
         }
 
         Commands::Init { global } => {
@@ -658,7 +706,7 @@ fn execute_command(cmd: Commands, debug: bool) -> Result<()> {
         Commands::Ca(ca_cmd) => execute_ca_command(ca_cmd, debug)?,
     }
 
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Run an endpoint verification and render it, optionally saving the report.
@@ -673,7 +721,8 @@ fn verify(
     export_certs: Option<String>,
     ldap_config_test: Option<LdapConfigTest>,
     out: Option<String>,
-) -> Result<()> {
+    fail_on: Option<FailOn>,
+) -> Result<ExitCode> {
     // Only forward an explicit port; leaving it unset lets a `host:port` string
     // supply the port instead.
     let explicit_port = (port != default_port).then_some(port);
@@ -684,6 +733,9 @@ fn verify(
         port
     );
 
+    // EPV-ADR-021: a connection, upgrade or handshake failure exits 1 with or
+    // without `--fail-on`, so no caller reads it as success. The failure is
+    // already recorded in the validation log by ops.
     let result = ssl_toolbox_ops::run(OpRequest::VerifyEndpoint {
         protocol,
         host,
@@ -692,16 +744,7 @@ fn verify(
         full_scan,
         export_certs_dir: export_certs,
         ldap_config_test,
-    });
-
-    let result = match result {
-        Ok(result) => result,
-        Err(error) => {
-            // The failure is already recorded in the validation log by ops.
-            eprintln!("Error: {error}");
-            return Ok(());
-        }
-    };
+    })?;
 
     let OpOutcome::EndpointVerified(verification) = result.outcome else {
         unreachable!("VerifyEndpoint always yields EndpointVerified");
@@ -724,7 +767,10 @@ fn verify(
     if let Some(path) = out.as_deref() {
         std::fs::write(
             path,
-            render_verify_results_report(&report_text, Some(&verification.audit)),
+            display::strip_ansi(&render_verify_results_report(
+                &report_text,
+                Some(&verification.audit),
+            )),
         )
         .with_context(|| format!("Failed to write verify results to {path}"))?;
         println!("Saved report to {path}");
@@ -742,7 +788,10 @@ fn verify(
     print_validation_audit_feedback(&verification.audit);
     print!("{report_text}");
 
-    Ok(())
+    if fail_on_triggered(fail_on, verification.result.assessment.risk.level) {
+        return Ok(ExitCode::from(EXIT_RISK_THRESHOLD));
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Validate `--format` while clap is still parsing arguments.
@@ -781,13 +830,14 @@ fn report(result: OpResult) {
 ///
 /// Every command that renders a report takes `--out`, so a result can be
 /// attached to a ticket or kept as evidence without the operator re-running it
-/// under `tee`. The file receives exactly what the terminal received: a second,
-/// prettier format would be a second thing to keep correct.
+/// under `tee`. The file receives the terminal's text without its colour codes:
+/// a second, prettier format would be a second thing to keep correct.
 fn report_saving(result: OpResult, out: Option<&str>) -> Result<()> {
     let rendered = render_outcome(result.outcome);
     print!("{rendered}");
     if let Some(path) = out {
-        std::fs::write(path, &rendered)
+        // EPV-ADR-027: the file is plain text; only the terminal gets colour.
+        std::fs::write(path, display::strip_ansi(&rendered))
             .with_context(|| format!("Failed to write output to {path}"))?;
         println!("Saved output to {path}");
     }
@@ -1117,7 +1167,7 @@ fn render_ca_requests(requests: &[ssl_toolbox_ops::workflow::CaRequestRecord]) -
 
 /// Report the credential situation without printing the credential.
 ///
-/// Only the client ID's length is shown — ARCHITECTURE.md §11.3 rule 1 keeps
+/// Only the client ID's length is shown — ARC-REQ-008 FR-1 and FR-6 keep
 /// the value itself off stdout even under `--debug`.
 fn render_credential_status(status: &credentials::CredentialStatus) -> String {
     let mut out = String::new();
@@ -1522,12 +1572,8 @@ fn render_verify_results_report(
         audit_entry.host, audit_entry.port
     ));
     output.push_str(&format!(
-        "Certificate Validation: {}\n",
-        if audit_entry.certificate_validation_requested {
-            "Enabled"
-        } else {
-            "Disabled"
-        }
+        "Chain validation: {}\n",
+        audit::chain_validation_label(audit_entry.certificate_validation_requested)
     ));
     output.push_str(&format!(
         "Full Scan: {}\n",
@@ -1565,7 +1611,7 @@ mod tests {
     };
     use ssl_toolbox_ops::workflow::ActionKind;
 
-    /// Parity is an architectural contract (ARCHITECTURE.md §10.6): if the
+    /// Parity is an architectural contract (ARC-REQ-007): if the
     /// desktop app can store CA credentials and the CLI cannot, the two
     /// front-ends have already drifted. This pins the CLI half of that surface.
     #[test]
@@ -1642,8 +1688,13 @@ mod tests {
                 no_verify,
                 full_scan,
                 out,
+                fail_on,
                 export_certs,
             } => {
+                assert_eq!(
+                    fail_on, None,
+                    "findings never change the exit code unless opted in"
+                );
                 assert_eq!(host, "example.com");
                 assert_eq!(port, 443);
                 assert!(!no_verify);
@@ -1698,8 +1749,10 @@ mod tests {
                 ldap_bind_dn,
                 ldap_bind_password,
                 out,
+                fail_on,
                 export_certs,
             } => {
+                assert_eq!(fail_on, None);
                 assert_eq!(host, "ldap.example.com");
                 assert_eq!(port, 636);
                 assert!(!no_verify);
@@ -1811,7 +1864,9 @@ mod tests {
                 port,
                 no_verify,
                 out,
+                fail_on,
             } => {
+                assert_eq!(fail_on, None);
                 assert_eq!(host, "smtp.example.com");
                 assert_eq!(port, 587);
                 assert!(!no_verify);
@@ -1819,6 +1874,106 @@ mod tests {
             }
             _ => panic!("unexpected command"),
         }
+    }
+
+    /// EPV-SPEC-002 "CLI `--fail-on`": all four verify commands take it.
+    #[test]
+    fn every_verify_command_accepts_fail_on_with_both_thresholds() {
+        for (command, expected) in [
+            ("verify-https", "https"),
+            ("verify-ldaps", "ldaps"),
+            ("verify-smtp", "smtp"),
+            ("verify-sql-server", "sql-server"),
+        ] {
+            for (value, threshold) in [("at-risk", FailOn::AtRisk), ("interim", FailOn::Interim)] {
+                let cli =
+                    Cli::try_parse_from(["ssl-toolbox", command, "-H", "h", "--fail-on", value])
+                        .unwrap_or_else(|error| panic!("{command} --fail-on {value}: {error}"));
+                let parsed = match cli.command {
+                    Commands::VerifyHttps { fail_on, .. } => ("https", fail_on),
+                    Commands::VerifyLdaps { fail_on, .. } => ("ldaps", fail_on),
+                    Commands::VerifySmtp { fail_on, .. } => ("smtp", fail_on),
+                    Commands::VerifySqlServer { fail_on, .. } => ("sql-server", fail_on),
+                    _ => panic!("unexpected command"),
+                };
+                assert_eq!(parsed, (expected, Some(threshold)));
+            }
+        }
+    }
+
+    #[test]
+    fn fail_on_rejects_other_thresholds() {
+        for value in ["critical", "never", ""] {
+            assert!(
+                Cli::try_parse_from(["ssl-toolbox", "verify-https", "-H", "h", "--fail-on", value])
+                    .is_err(),
+                "--fail-on {value:?} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn fail_on_help_text_is_the_specified_sentence() {
+        use clap::CommandFactory;
+        let mut command = Cli::command();
+        let help = command
+            .find_subcommand_mut("verify-https")
+            .expect("verify-https")
+            .render_long_help()
+            .to_string();
+        assert!(
+            help.contains("Exit with status 3 when the endpoint risk is at or above this level"),
+            "{help}"
+        );
+    }
+
+    /// EPV-ADR-030: every `--no-verify` flag reads "Skip certificate chain (trust)
+    /// validation".
+    #[test]
+    fn no_verify_help_text_names_chain_validation_only() {
+        use clap::CommandFactory;
+        let mut command = Cli::command();
+        for name in [
+            "verify-https",
+            "verify-ldaps",
+            "verify-smtp",
+            "verify-sql-server",
+        ] {
+            let help = command
+                .find_subcommand_mut(name)
+                .expect(name)
+                .render_long_help()
+                .to_string();
+            assert!(
+                help.contains("Skip certificate chain (trust) validation"),
+                "{name}: {help}"
+            );
+            assert!(!help.contains("Skip certificate validation"), "{name}");
+        }
+    }
+
+    /// EPV-SPEC-002: exit 3 iff `level >= threshold`; no flag never triggers.
+    #[test]
+    fn fail_on_triggers_only_at_or_above_the_threshold() {
+        use RiskLevel::{AtRisk, Interim, NotAtRisk};
+        for (threshold, level, expected) in [
+            (Some(FailOn::AtRisk), AtRisk, true),
+            (Some(FailOn::AtRisk), Interim, false),
+            (Some(FailOn::AtRisk), NotAtRisk, false),
+            (Some(FailOn::Interim), AtRisk, true),
+            (Some(FailOn::Interim), Interim, true),
+            (Some(FailOn::Interim), NotAtRisk, false),
+            (None, AtRisk, false),
+            (None, Interim, false),
+            (None, NotAtRisk, false),
+        ] {
+            assert_eq!(
+                fail_on_triggered(threshold, level),
+                expected,
+                "{threshold:?} vs {level:?}"
+            );
+        }
+        assert_eq!(EXIT_RISK_THRESHOLD, 3);
     }
 
     #[test]
@@ -1869,6 +2024,19 @@ mod tests {
 
         assert!(rendered.contains("Timestamp (UTC): 2024-01-01T00:00:00Z"));
         assert!(rendered.contains("Action: Verify LDAPS Endpoint"));
+        // EPV-ADR-032
+        assert!(
+            rendered.contains("Chain validation: enabled\n"),
+            "{rendered}"
+        );
+        assert!(!rendered.contains("Certificate Validation:"));
+        let mut skipped = audit_entry.clone();
+        skipped.certificate_validation_requested = false;
+        let rendered_skipped = render_verify_results_report("body", Some(&skipped));
+        assert!(
+            rendered_skipped.contains("Chain validation: skipped (--no-verify)\n"),
+            "{rendered_skipped}"
+        );
         assert!(rendered.contains("Compared To: 2023-12-31T00:00:00Z"));
         assert!(rendered.contains("- Leaf certificate SHA256 fingerprint changed."));
         assert!(rendered.ends_with("raw report body"));

@@ -1,3 +1,4 @@
+pub mod assessment;
 pub mod cert_types;
 pub mod config;
 pub mod convert;

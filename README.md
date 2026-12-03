@@ -206,7 +206,7 @@ you intended.
 
 All commands accept the global `--debug` flag for verbose output.
 
-For detailed usage of every command, see [docs/USER_MANUAL.md](docs/USER_MANUAL.md).
+For detailed usage of every command, see [docs/guides/USER_MANUAL.md](docs/guides/USER_MANUAL.md).
 
 ## Architecture
 
@@ -223,7 +223,7 @@ ssl-toolbox (workspace)
     ssl-toolbox-ca-sectigo/ Sectigo SCM implementation (feature-gated)
 ```
 
-[ARCHITECTURE.md](ARCHITECTURE.md) is the authoritative technical spec for all design and behavioral details -- crate boundaries, configuration model, TLS/PFX contracts, the CA plugin trait, and the threat model. The `sectigo` feature is on by default; disable it with `--no-default-features` for a standalone build with no CA dependencies.
+The records under [docs/domains/](docs/domains/README.md) are the authoritative technical spec for all design and behavioral details -- crate boundaries, configuration model, TLS/PFX contracts, the CA plugin trait, and the threat model (start at [docs/README.md](docs/README.md) and [docs/overview.md](docs/overview.md)). The `sectigo` feature is on by default; disable it with `--no-default-features` for a standalone build with no CA dependencies.
 
 ## Development
 
@@ -240,12 +240,12 @@ Enable it locally with `git config core.hooksPath .githooks`.
 ## Documentation Flow
 
 ```
-ARCHITECTURE.md (spec) -> Tests (encode spec) -> Code (satisfies tests)
+records (spec) -> Tests (encode spec) -> Code (satisfies tests)
 ```
 
-[ARCHITECTURE.md](ARCHITECTURE.md) is the authoritative technical schematic -- the single source of truth for how ssl-toolbox works. Every feature and behavioral change must be documented there **before or alongside** the code change. Tests are written against ARCHITECTURE.md, and code is written to pass the tests.
+The requirement, decision and specification records under [docs/domains/](docs/domains/README.md) are the authoritative technical spec -- the single source of truth for how ssl-toolbox works; [docs/README.md](docs/README.md) is the map. Every feature and behavioral change must be recorded there **before or alongside** the code change. Tests are written against the records, and code is written to pass the tests ([ARC-REQ-003](docs/domains/architecture/requirements/req-003-spec-first-records-tests-code.md)).
 
-> **If it's not in ARCHITECTURE.md, it doesn't have a spec. If it doesn't have a spec, it can't have tests. If it can't have tests, it doesn't ship.**
+> **If it's not in a record, it doesn't have a spec. If it doesn't have a spec, it can't have tests. If it can't have tests, it doesn't ship.**
 
 ## Contributing
 
@@ -257,10 +257,10 @@ MIT OR Apache-2.0
 
 ## See Also
 
-- [ARCHITECTURE.md](ARCHITECTURE.md) -- authoritative technical spec (crates, config, TLS, PFX, CA plugins, threat model)
-- [CONTRIBUTING.md](CONTRIBUTING.md) -- TDD workflow, PR requirements, CHANGELOG format
+- [docs/README.md](docs/README.md) -- documentation map; [docs/domains/](docs/domains/README.md) -- the spec records (crates, config, TLS, PFX, CA plugins, threat model)
+- [CONTRIBUTING.md](CONTRIBUTING.md) -- contributor guide citing the records (TDD workflow, PR requirements, CHANGELOG format)
 - [CHANGELOG.md](CHANGELOG.md) -- release history and notable changes
-- [docs/USER_MANUAL.md](docs/USER_MANUAL.md) -- detailed command-by-command usage guide
+- [docs/guides/USER_MANUAL.md](docs/guides/USER_MANUAL.md) -- detailed command-by-command usage guide
 
 ## Saving output
 

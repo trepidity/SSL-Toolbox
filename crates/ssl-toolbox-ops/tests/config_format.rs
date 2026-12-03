@@ -1,5 +1,5 @@
 //! Grammar coverage for the OpenSSL configuration file format, driven through the
-//! ops executor seam (`ARCHITECTURE.md` §2.7).
+//! ops executor seam (ARC-SPEC-009).
 //!
 //! The format is defined by OpenSSL's own `config(5)` — it is not an RFC. These
 //! tests pin the constructs that a config in the wild actually uses and that a

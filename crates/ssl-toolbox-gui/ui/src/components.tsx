@@ -432,6 +432,13 @@ export function ExpiryBadge({ notAfter }: { notAfter: string }) {
   return <Badge tone="ok">{days}d left</Badge>;
 }
 
+/** `<algorithm>[ <curve>] <bits>-bit`, the same wording as the CLI certificate lines. */
+export function publicKeyLabel(cert: CertDetails): string {
+  const algorithm = cert.public_key_algorithm || "Unknown";
+  const curve = cert.public_key_curve ? ` ${cert.public_key_curve}` : "";
+  return `${algorithm}${curve} ${cert.public_key_bits}-bit`;
+}
+
 export function CertCard({
   cert,
   role,
@@ -459,8 +466,8 @@ export function CertCard({
         <dd>{cert.serial_number}</dd>
         <dt>Signature</dt>
         <dd>{cert.signature_algorithm}</dd>
-        <dt>Key size</dt>
-        <dd>{cert.public_key_bits} bits</dd>
+        <dt>Public key</dt>
+        <dd>{publicKeyLabel(cert)}</dd>
         <dt>SHA-256</dt>
         <dd>{cert.sha256_fingerprint}</dd>
         {cert.sans.length > 0 ? (
@@ -521,25 +528,29 @@ export function CertChain({
   );
 }
 
+/** Shown for the chain check when it did not run (`--no-verify`, EPV-ADR-030). */
+const CHAIN_NOT_CHECKED = "not checked (--no-verify)";
+
 export function ValidationChecks({ validation }: { validation: CertValidation }) {
   const rows = [
     { label: "Hostname", result: validation.hostname_match },
     { label: "Expiry", result: validation.expiry_check },
     { label: "Chain of trust", result: validation.chain_valid },
-  ].filter((row) => row.result !== null);
-
-  if (rows.length === 0) {
-    return <span className="muted small">Certificate validation was not requested.</span>;
-  }
+  ]
+    // Hostname and expiry always run; only the chain check can be skipped.
+    .filter((row) => row.result !== null || row.label === "Chain of trust");
 
   return (
     <div className="checks">
       {rows.map(({ label, result }) => (
-        <div key={label} className={`check-row ${result!.passed ? "pass" : "fail"}`}>
-          <span className="mark">{result!.passed ? "✓" : "✗"}</span>
+        <div
+          key={label}
+          className={`check-row ${result === null ? "skipped" : result.passed ? "pass" : "fail"}`}
+        >
+          <span className="mark">{result === null ? "–" : result.passed ? "✓" : "✗"}</span>
           <div>
             <div>{label}</div>
-            <div className="detail">{result!.message}</div>
+            <div className="detail">{result === null ? CHAIN_NOT_CHECKED : result.message}</div>
           </div>
         </div>
       ))}
