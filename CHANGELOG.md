@@ -6,6 +6,11 @@ All notable changes to ssl-toolbox are documented here.
 
 ## [Unreleased]
 
+### fix: CI builds the GUI crate on Linux (`1be6c61`) — closes #3
+
+CI failed at Clippy and coverage on every run since 2026-08-14 because the Linux runner lacked the GTK/WebKit libraries the Tauri GUI crate links. Both jobs now install them and build the GUI frontend (which also runs its typecheck) before the cargo steps.
+Reference [#3](https://github.com/trepidity/SSL-Toolbox/issues/3) for full context.
+
 ### perf: CA operations reuse their access token, and time out
 
 Every CA call re-authenticated before doing its work, so each operation cost two
