@@ -26,6 +26,7 @@ superseded_by: []
 - EPV-ADR-003 — probe handshakes run at OpenSSL security level 0 with a permissive cipher list.
 - EPV-ADR-004 — findings do not change exit codes.
 - EPV-ADR-005 — the assessment is computed in core and carried inside `TlsCheckResult`.
+- EPV-ADR-006 … EPV-ADR-009 — unloadable weak suites, CBC finding scope, legacy-only endpoints, finding wording.
 - Legacy, governing until migrated: ARCHITECTURE.md §6 (report fields, full-scan model), §10.6 (front-end parity).
 
 ## Inputs and Outputs
@@ -54,9 +55,10 @@ Cipher names may be IANA (`TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA`) or OpenSSL (`ECD
 | `LEGACY_PROTOCOL` | Critical | Protocol | `version_support` has TLS 1.0 or TLS 1.1 supported (one finding each); or `version_support` empty and negotiated protocol is `SSLv3`, `TLSv1` or `TLSv1.1` |
 | `NO_TLS13` | Warning | Protocol | `version_support` non-empty and TLS 1.3 unsupported; or empty and negotiated protocol is not `TLSv1.3`. Message says PQ hybrid key exchange requires TLS 1.3 |
 | `WEAK_CIPHER` | Critical | Cipher | NULL, EXPORT/`EXP`, anonymous (`_anon_`, `ADH-`, `AECDH-`), RC4, single DES, 3DES (`3DES`, `DES-CBC3`, `DES_EDE`), RC2, IDEA, MD5 MAC, or secret bits < 128 (bits 0 with name `Unknown` excluded) |
-| `CBC_MODE_CIPHER` | Warning | Cipher | Not a TLS 1.3 suite and not AEAD (GCM, CHACHA20-POLY1305, CCM) |
+| `CBC_MODE_CIPHER` | Warning | Cipher | CBC block-cipher suite only (stream and NULL suites excluded) — EPV-ADR-007, proposed |
 | `NO_FORWARD_SECRECY` | Warning | Cipher | Static RSA key exchange: IANA `TLS_RSA_WITH_`; OpenSSL name not starting `ECDHE-`, `DHE-`, `EDH-`, `ADH-`, `AECDH-` and not a TLS 1.3 suite |
 | `TRUNCATED_TAG_CIPHER` | Warning | Cipher | `CCM_8` / `CCM8` |
+| `LEGACY_ONLY_ENDPOINT` | Critical | Protocol | Default handshake failed and the probe-profile fallback succeeded (HTTPS/LDAPS) — EPV-ADR-008, proposed |
 | `CLASSICAL_KEY_EXCHANGE` | Critical | KeyExchange | Key exchange status Vulnerable. Subject: the group, or the suite's key exchange for TLS ≤ 1.2 with no group |
 | `PQ_KEY_EXCHANGE` | Info | KeyExchange | Key exchange status Hybrid or PostQuantum; subject lists the PQ group(s) observed |
 | `KEY_EXCHANGE_UNKNOWN` | Warning | KeyExchange | Key exchange status Unknown |
@@ -66,7 +68,7 @@ Cipher names may be IANA (`TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA`) or OpenSSL (`ECD
 | `WEAK_SIGNATURE` | Critical | Certificate | Signature algorithm contains md2, md4, md5 or sha1 (case-insensitive) and the cert is not self-signed (`common_name == issuer`, as `display.rs::is_self_signed`) |
 | `RSA_EC_CERTIFICATE_KEY` | Critical | Certificate | Key is `RSA`, `RSA-PSS`, `EC`, `Ed25519`, `Ed448` or `DSA` — one per certificate |
 
-Certificate subject: `<position> <common_name>` where position is `leaf`, `intermediate N` or `root` by chain index (last cert self-signed = `root`).
+Messages, derived subjects and detail strings: as implemented in `assessment.rs` — EPV-ADR-009, proposed. Certificate subject: `<position> <common_name>` where position is `leaf`, `intermediate N` or `root` by chain index (last cert self-signed = `root`).
 
 Key exchange status:
 - Group name contains `MLKEM` (case-insensitive) with a classical prefix (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, …) → Hybrid; pure `MLKEM512/768/1024` → PostQuantum; any other group (`x25519`, `x448`, `secp*`, `prime256v1`, `brainpool*`, `ffdhe*`) → Vulnerable.
@@ -100,6 +102,8 @@ None.
 | A group not supported by the vendored OpenSSL | Probe omitted from `pq_group_probes` | None |
 | Old audit entries without assessment fields | No assessment comparison lines; no spurious changes | Next run compares |
 | Old JSON without new fields | Deserializes with defaults | None |
+| Default handshake fails (HTTPS/LDAPS) | Retry with probe profile; on success assess and add `LEGACY_ONLY_ENDPOINT`; else original error — EPV-ADR-008, proposed | None |
+| Suite not loadable by the vendored OpenSSL (RC4, DES, 3DES, IDEA, SEED, EXPORT) | Not probed by the full scan; classified only if negotiated — EPV-ADR-006, proposed | None |
 
 ## Verification Obligations
 1. V-1 — EPV-REQ-001 AC-1, AC-2, AC-4 and EPV-REQ-002 AC-1–AC-4 using unit tests of `assess` with constructed results; expected exact finding codes, severities and order (`assert_eq!`).

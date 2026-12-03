@@ -18,6 +18,10 @@ Prefix `EPV`. TLS endpoint verification (HTTPS, LDAPS, SMTP, SQL Server): probes
 | [EPV-ADR-003](decisions/adr-003-probe-security-level.md) | Run probe handshakes at OpenSSL security level 0 with a permissive cipher list | proposed | Fixes false negatives for TLS 1.0/1.1 and weak suites |
 | [EPV-ADR-004](decisions/adr-004-exit-codes-unchanged.md) | Security findings do not change process exit codes | proposed | No caller breakage; `--fail-on` later if wanted |
 | [EPV-ADR-005](decisions/adr-005-assessment-in-core-result.md) | Compute the assessment in core and carry it inside TlsCheckResult | proposed | Pure `assess` in core; parity by construction |
+| [EPV-ADR-006](decisions/adr-006-unloadable-weak-suites.md) | Accept that the vendored OpenSSL cannot probe RC4, DES, 3DES, IDEA, SEED or EXPORT suites | proposed | Known limit; names kept inert |
+| [EPV-ADR-007](decisions/adr-007-cbc-finding-scope.md) | CBC_MODE_CIPHER fires only for CBC-mode suites | proposed | No duplicate warning on stream/NULL suites |
+| [EPV-ADR-008](decisions/adr-008-legacy-only-endpoint.md) | Assess endpoints a default client cannot reach, and flag them LEGACY_ONLY_ENDPOINT | proposed | Probe-profile fallback + Critical finding |
+| [EPV-ADR-009](decisions/adr-009-finding-wording.md) | Finding messages, subjects and verdict details are as implemented in assessment.rs | proposed | Front-ends render strings verbatim |
 
 ## Specifications
 
