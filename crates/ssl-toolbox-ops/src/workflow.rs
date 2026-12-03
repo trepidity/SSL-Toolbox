@@ -494,8 +494,13 @@ fn family_key(path: &Path, kind: ArtifactKind) -> String {
     }
 }
 
+/// Directory levels below the root the workspace scan descends (WFL-SPEC-006).
+const SCAN_MAX_DEPTH: usize = 4;
+/// The most files a workspace scan returns (WFL-ADR-006).
+const SCAN_MAX_FILES: usize = 200;
+
 fn scan_dir(root: &Path, dir: &Path, depth: usize, files: &mut Vec<WorkspaceFile>) {
-    if depth > 4 || files.len() >= 200 {
+    if depth > SCAN_MAX_DEPTH || files.len() >= SCAN_MAX_FILES {
         return;
     }
 
@@ -520,12 +525,17 @@ fn scan_dir(root: &Path, dir: &Path, depth: usize, files: &mut Vec<WorkspaceFile
                 continue;
             }
             scan_dir(root, &path, depth + 1, files);
-            if files.len() >= 200 {
+            if files.len() >= SCAN_MAX_FILES {
                 return;
             }
             continue;
         }
 
+        // The cap is checked before each file is added, so no directory can push
+        // the result past it (WFL-ADR-006).
+        if files.len() >= SCAN_MAX_FILES {
+            return;
+        }
         let relative = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
         if let Some(kind) = detect_artifact_kind(&relative) {
             files.push(WorkspaceFile {
@@ -1264,5 +1274,81 @@ mod tests {
 
         let _ = fs::remove_dir_all(root);
         let _ = fs::remove_dir_all(outside);
+    }
+
+    fn write_empty_files(dir: &Path, count: usize, prefix: &str) {
+        fs::create_dir_all(dir).unwrap();
+        for index in 0..count {
+            fs::write(dir.join(format!("{prefix}{index}.crt")), "").unwrap();
+        }
+    }
+
+    /// WFL-ADR-006, WFL-SPEC-006 V-1: one directory cannot push the result past
+    /// 200 files.
+    #[test]
+    fn workspace_scan_never_returns_more_than_200_files_from_one_directory() {
+        let root = unique_temp_dir("scan-cap-one-dir");
+        write_empty_files(&root, 250, "cert");
+
+        let snapshot = WorkspaceSnapshot::scan(&root);
+
+        assert_eq!(snapshot.files.len(), 200);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn workspace_scan_cap_holds_across_directories() {
+        let root = unique_temp_dir("scan-cap-many-dirs");
+        write_empty_files(&root.join("a"), 150, "a");
+        write_empty_files(&root.join("b"), 150, "b");
+        write_empty_files(&root, 10, "top");
+
+        let snapshot = WorkspaceSnapshot::scan(&root);
+
+        assert_eq!(snapshot.files.len(), 200);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn workspace_scan_below_the_cap_returns_every_file() {
+        let root = unique_temp_dir("scan-below-cap");
+        write_empty_files(&root, 199, "cert");
+
+        let snapshot = WorkspaceSnapshot::scan(&root);
+
+        assert_eq!(snapshot.files.len(), 199);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /// WFL-SPEC-006: the scan descends four directory levels below the root.
+    #[test]
+    fn workspace_scan_stops_four_levels_below_the_root() {
+        let root = unique_temp_dir("scan-depth");
+        let mut dir = root.clone();
+        let mut expected = Vec::new();
+        for level in 0..=5 {
+            write_empty_files(&dir, 1, &format!("level{level}-"));
+            if level <= 4 {
+                expected.push(format!("level{level}-0.crt"));
+            }
+            dir = dir.join(format!("d{}", level + 1));
+        }
+
+        let snapshot = WorkspaceSnapshot::scan(&root);
+
+        let mut found: Vec<String> = snapshot
+            .files
+            .iter()
+            .map(|file| {
+                file.path
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        found.sort();
+        assert_eq!(found, expected);
+        let _ = fs::remove_dir_all(root);
     }
 }
