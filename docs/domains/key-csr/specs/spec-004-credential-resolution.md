@@ -43,7 +43,7 @@ Environment overrides the vault when both `SCM_CLIENT_ID` and `SCM_CLIENT_SECRET
 1. V-1 — Verify at the ops-executor seam (`ca_credentials` tests) that env beats vault, vault is used when env is unset, and the status source matches the resolved source; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §3 (Credentials specifically), §11.1 last row, §9.2. at commit 067d558.
+Source: ARCHITECTURE.md §3 (Credentials specifically), §11.1 last row, §9.2 at commit 067d558.
 
 ## Open Questions
 None.

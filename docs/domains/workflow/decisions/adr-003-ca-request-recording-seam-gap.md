@@ -40,7 +40,7 @@ Recorded as a "Known seam gap" in the legacy section 10.3a; similar to ARC-ADR-0
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §10.3a (Known seam gap). at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §10.3a (Known seam gap) at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None.

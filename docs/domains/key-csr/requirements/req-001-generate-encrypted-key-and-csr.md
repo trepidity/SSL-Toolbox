@@ -34,7 +34,7 @@ superseded_by: []
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §4.1, §4.2, §4.4 (CN as DNS.1). at commit 067d558.
+Source: ARCHITECTURE.md §4.1, §4.2, §4.4 (CN as DNS.1) at commit 067d558.
 
 ## Open Questions
 None.

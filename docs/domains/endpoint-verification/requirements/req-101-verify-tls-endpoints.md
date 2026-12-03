@@ -32,7 +32,7 @@ superseded_by: []
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §6 (intro), §6.1, §6.2. at commit 067d558. Overlaps with EPV-SPEC-001 / EPV-SPEC-002 are cited, not restated.
+Source: ARCHITECTURE.md §6 (intro), §6.1, §6.2 at commit 067d558. Overlaps with EPV-SPEC-001 / EPV-SPEC-002 are cited, not restated.
 
 ## Open Questions
 None.

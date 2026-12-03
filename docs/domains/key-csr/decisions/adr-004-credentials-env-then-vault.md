@@ -41,7 +41,7 @@ Environment stays on top so CI jobs, containers and jump hosts that already expo
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §3 (Credentials specifically), §3.1 (.env). at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §3 (Credentials specifically), §3.1 (.env) at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None.

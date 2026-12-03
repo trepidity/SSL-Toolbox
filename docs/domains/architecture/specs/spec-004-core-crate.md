@@ -49,7 +49,7 @@ None.
 1. V-1 — Verify by reading `crates/ssl-toolbox-core/Cargo.toml`; expected result: only the dependencies listed, no `reqwest`/`tokio`/CA crates.
 
 ## Evidence
-Source: ARCHITECTURE.md §2.2. at commit 067d558.
+Source: ARCHITECTURE.md §2.2 at commit 067d558.
 
 ## Open Questions
 The module table is from the legacy text and predates the `vault`, `ldap` and `assessment` modules (referenced by ARCHITECTURE.md §2.7, §3.1 and by EPV-SPEC-001). The table is kept as written; whether it should list them is for the owner.

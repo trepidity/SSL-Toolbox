@@ -47,7 +47,7 @@ Order matters: backing up after the write would produce a `.bak` byte-identical 
 1. V-1 — Verify at the ops-executor seam that `.bak` holds the pre-save contents, is created before the write, and is absent when saving a new path; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §4.5 (intro, Save safety). at commit 067d558.
+Source: ARCHITECTURE.md §4.5 (intro, Save safety) at commit 067d558.
 
 ## Open Questions
 None.

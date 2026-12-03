@@ -40,7 +40,7 @@ Accepted because: shipping the desktop app means macOS signing and notarisation 
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §13 (Releases ship the CLI only). at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §13 (Releases ship the CLI only) at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 The repository history disagrees with this recorded decision: commit be40d86 "fix(release): publish Windows desktop installers" and `.github/workflows/release.yml` (job "Build Windows desktop installer", `cargo tauri build --bundles msi,nsis`) now publish Windows desktop installers. Whether this decision is superseded for Windows is for the owner.

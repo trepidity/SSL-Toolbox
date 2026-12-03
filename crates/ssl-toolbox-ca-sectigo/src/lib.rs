@@ -15,7 +15,7 @@ const MAX_PAGE_SIZE: u32 = 200;
 
 /// Hard ceiling on any single CA request.
 ///
-/// ARCHITECTURE.md §12.10 makes timeouts non-optional. A CA API call is allowed
+/// ARC-REQ-010 makes timeouts non-optional. A CA API call is allowed
 /// longer than a TLS handshake — enrolment does real work server-side — but not
 /// unbounded, which is what "no timeout" meant before: a stalled connection hung
 /// the desktop app with no way out but force-quitting it.
@@ -79,7 +79,7 @@ impl SectigoPlugin {
     /// Credentials arrive as arguments rather than being read from the
     /// environment here. Deciding *where* a credential comes from — environment
     /// variable, encrypted vault, or neither — is orchestration policy, and
-    /// ARCHITECTURE.md §2.5 puts that in `ssl-toolbox-ops`. This crate stays
+    /// ARC-ADR-011 and ARC-SPEC-007 put that in `ssl-toolbox-ops`. This crate stays
     /// what it should be: an API client that is handed an identity and uses it.
     pub fn configure_with_config(
         config: &SectigoConfig,

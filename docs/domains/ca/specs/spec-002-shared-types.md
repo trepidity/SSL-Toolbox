@@ -45,7 +45,7 @@ None.
 1. V-1 — Verify by reading `crates/ssl-toolbox-ca/src/lib.rs`; expected result: the shapes above.
 
 ## Evidence
-Source: ARCHITECTURE.md §8.2. at commit 067d558.
+Source: ARCHITECTURE.md §8.2 at commit 067d558.
 
 ## Open Questions
 `CollectFormat` here lists three variants; §9.4 lists seven (CA-SPEC-007). The legacy text does not reconcile them.

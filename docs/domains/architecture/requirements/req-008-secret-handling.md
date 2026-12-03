@@ -38,7 +38,7 @@ superseded_by: []
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §11.3 (rules 1-7), §12 principle 3. at commit 067d558. Rule numbers 1-7 are FR-1..FR-7 here.
+Source: ARCHITECTURE.md §11.3 (rules 1-7), §12 principle 3 at commit 067d558. Rule numbers 1-7 are FR-1..FR-7 here.
 
 ## Open Questions
 None.

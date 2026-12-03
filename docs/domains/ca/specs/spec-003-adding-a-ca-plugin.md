@@ -43,7 +43,7 @@ None.
 1. V-1 — Verify a new plugin against each step by review; expected result: all six steps satisfied.
 
 ## Evidence
-Source: ARCHITECTURE.md §8.3. at commit 067d558.
+Source: ARCHITECTURE.md §8.3 at commit 067d558.
 
 ## Open Questions
 Step 4 says the plugin reads secrets from environment variables; §9.1 and §2.4 say the Sectigo plugin is handed credentials by `ssl-toolbox-ops` and does not read the environment. The legacy text does not reconcile them; both are kept.

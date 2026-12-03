@@ -49,7 +49,7 @@ None.
 1. V-1 — Verify against a real endpoint (ARC-ADR-010) that the counts equal the locally testable subset and that a protocol the server rejects reports an empty `supported_ciphers`; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §6.3. at commit 067d558. Overlaps with EPV-SPEC-001 / EPV-SPEC-002 are cited, not restated.
+Source: ARCHITECTURE.md §6.3 at commit 067d558. Overlaps with EPV-SPEC-001 / EPV-SPEC-002 are cited, not restated.
 
 ## Open Questions
 The cipher counts (11/26/5) are the legacy text's; EPV-ADR-003 and EPV-ADR-006 (probe security level and unloadable suites) may have changed which are locally testable. Not reconciled here.

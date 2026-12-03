@@ -37,7 +37,7 @@ A timed-out request returns an error (CA-SPEC-010).
 1. V-1 — Verify that two calls within 4 minutes authenticate once and that `test_auth` always fetches a token; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §9.8 (Token reuse and timeouts). at commit 067d558.
+Source: ARCHITECTURE.md §9.8 (Token reuse and timeouts) at commit 067d558.
 
 ## Open Questions
 Conflicts with the legacy §9.1 sentence "fetched fresh on every API call — there is no in-memory cache" (see CA-SPEC-004).

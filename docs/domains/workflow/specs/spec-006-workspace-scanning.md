@@ -48,7 +48,7 @@ None.
 1. V-1 — Verify with the workflow unit tests the extension table, the 200-file cap and the depth limit; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §10.5. at commit 067d558. The symlink rule is from the execution board (IWH-04/05) and the code, see Open Questions.
+Source: ARCHITECTURE.md §10.5 at commit 067d558. The symlink rule is from the execution board (IWH-04/05) and the code, see Open Questions.
 
 ## Open Questions
 The execution board (IWH-04, IWH-05, resolved) states two behaviours the legacy ARCHITECTURE.md does not: PEM-suffixed key/CSR files are classified by compound filename (not as certificates), and the scan refuses recursive descent into symlinked directories. The code (`workflow.rs` skips `is_symlink()` entries and has a test `workspace_scan_skips_symlinked_directories_outside_root`) matches the second. Both are listed here for the owner to confirm as part of this contract.

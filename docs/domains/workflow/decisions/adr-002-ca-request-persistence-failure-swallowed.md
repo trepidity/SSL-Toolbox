@@ -40,7 +40,7 @@ The order exists at the CA whether or not the note about it was written, and tur
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §10.3a. at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §10.3a at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None.

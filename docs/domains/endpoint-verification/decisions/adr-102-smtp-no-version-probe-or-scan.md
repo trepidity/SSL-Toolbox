@@ -40,7 +40,7 @@ Accepted because: every additional TLS handshake against an SMTP server requires
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §13 (SMTP STARTTLS has no version probing or cipher scan), §6.4. at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §13 (SMTP STARTTLS has no version probing or cipher scan), §6.4 at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 EPV-SPEC-001 requires an assessment for SMTP results; how it treats the empty `version_support` is specified there.

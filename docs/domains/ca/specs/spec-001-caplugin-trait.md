@@ -51,7 +51,7 @@ See the Error surface column.
 1. V-1 — Verify by reading the trait and the Sectigo implementation; expected result: the four methods and result types above.
 
 ## Evidence
-Source: ARCHITECTURE.md §8 (code block), §8.1. at commit 067d558.
+Source: ARCHITECTURE.md §8 (code block), §8.1 at commit 067d558.
 
 ## Open Questions
 The legacy §8 trait predates `CaPlugin::test_auth` (§9.1, CA-SPEC-004) and says `collect_cert` returns `String`, while §9.4 says collection returns `Vec<u8>` (CA-ADR-001, CA-SPEC-007). The §8 text is kept as written; the later sections show the observed shape.

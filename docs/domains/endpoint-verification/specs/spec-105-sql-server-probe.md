@@ -36,7 +36,7 @@ A server that does not negotiate encryption in PRELOGIN is a failure (the legacy
 1. V-1 — Verify against a real SQL Server (ARC-ADR-010) that no LOGIN7 is sent and `version_support`/`cipher_scan` are empty; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §6.5. at commit 067d558.
+Source: ARCHITECTURE.md §6.5 at commit 067d558.
 
 ## Open Questions
 The legacy text does not name the error messages for a failed negotiation.

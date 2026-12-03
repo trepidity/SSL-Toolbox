@@ -42,7 +42,7 @@ A missing `220`, a `250` without `STARTTLS`, or a non-`220` STARTTLS reply is a 
 1. V-1 — Verify against a real SMTP server (ARC-ADR-010) that the sequence above runs and that `version_support` and `cipher_scan` are empty; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §6.4. at commit 067d558.
+Source: ARCHITECTURE.md §6.4 at commit 067d558.
 
 ## Open Questions
 The legacy text does not name the error messages for a failed greeting/EHLO/STARTTLS step.

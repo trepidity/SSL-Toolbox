@@ -40,7 +40,7 @@ RSA, 2048 bits (hard-coded in `Rsa::generate(2048)`), PKCS#8 PEM, encrypted with
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §4.1 (Rationale). at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §4.1 (Rationale) at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None.

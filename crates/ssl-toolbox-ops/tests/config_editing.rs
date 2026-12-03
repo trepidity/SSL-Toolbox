@@ -1,5 +1,5 @@
 //! Behavior tests for viewing and editing an existing OpenSSL config, driven
-//! through the ops executor seam (`ARCHITECTURE.md` §2.7).
+//! through the ops executor seam (ARC-SPEC-009).
 //!
 //! The governing product decision is that the **file text is the source of
 //! truth**. The toolbox reads a config well enough to describe it, but it never

@@ -42,7 +42,7 @@ Existing files are never overwritten.
 1. V-1 — Verify at the CLI seam that a second `init` writes nothing and returns an empty list; expected result: existing files untouched.
 
 ## Evidence
-Source: ARCHITECTURE.md §3.2. at commit 067d558.
+Source: ARCHITECTURE.md §3.2 at commit 067d558.
 
 ## Open Questions
 None.

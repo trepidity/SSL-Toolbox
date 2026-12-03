@@ -41,7 +41,7 @@ Accepted because: building a trust store into the binary means either shipping M
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §13 (Chain validation still uses the system trust store), §11.4, §6.2. at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §13 (Chain validation still uses the system trust store), §11.4, §6.2 at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None.

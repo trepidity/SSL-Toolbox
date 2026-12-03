@@ -50,7 +50,7 @@ None.
 1. V-1 — Verify at the persisted-state seam that the 21st job evicts the oldest and that applying a job restores its artifacts; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §10.4. at commit 067d558. Replay correctness items from the resolved hardening board (docs/history/superpowers/boards/2026-04-15-interactive-workflow-hardening-execution-board.md, IWH-01/03/07: replay persists the selected convert format, preserves profile metadata, and tolerates jobs saved before `replay_data` existed) are noted in Open Questions.
+Source: ARCHITECTURE.md §10.4 at commit 067d558. Replay correctness items from the resolved hardening board (docs/history/superpowers/boards/2026-04-15-interactive-workflow-hardening-execution-board.md, IWH-01/03/07: replay persists the selected convert format, preserves profile metadata, and tolerates jobs saved before `replay_data` existed) are noted in Open Questions.
 
 ## Open Questions
 The execution board resolved these behaviours (IWH-01, IWH-03, IWH-07) as fixes; the legacy ARCHITECTURE.md does not state them. They are listed here for the owner to confirm as part of this contract: replay stores the explicit convert format (not the output suffix); replay preserves `job.profile`; `NewConfig` replay falls back for jobs without `replay_data`.

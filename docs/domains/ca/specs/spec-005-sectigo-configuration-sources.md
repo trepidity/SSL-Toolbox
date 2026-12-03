@@ -50,7 +50,7 @@ None.
 1. V-1 — Verify at the ops-executor seam (`ca_credentials` tests) that each abort case yields its distinct error; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §9.2. at commit 067d558.
+Source: ARCHITECTURE.md §9.2 at commit 067d558.
 
 ## Open Questions
 None.

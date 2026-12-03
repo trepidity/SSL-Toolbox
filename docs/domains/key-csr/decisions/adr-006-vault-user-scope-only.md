@@ -40,7 +40,7 @@ A project-scope vault would end up committed to a repository or shared through a
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §3.1 (credentials.vault last paragraph). at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §3.1 (credentials.vault last paragraph) at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None.

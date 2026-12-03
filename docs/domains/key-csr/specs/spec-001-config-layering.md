@@ -49,7 +49,7 @@ None.
 1. V-1 — Verify that a project `./.ssl-toolbox/config.json` overrides a user value and that an env var overrides both, at the ops-executor seam (ARC-SPEC-009); expected result: the highest layer wins, only non-empty fields overlay.
 
 ## Evidence
-Source: ARCHITECTURE.md §3 (table, intro), §12 principle 7. at commit 067d558.
+Source: ARCHITECTURE.md §3 (table, intro), §12 principle 7 at commit 067d558.
 
 ## Open Questions
 The legacy text says "five ordered layers" but the table has six rows (the vault was added later); the hive design lists five without the vault. The table is kept as written.

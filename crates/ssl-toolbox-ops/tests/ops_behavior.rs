@@ -1,4 +1,4 @@
-//! Behavior tests driven through the ops executor seam (ARCHITECTURE.md §2.7).
+//! Behavior tests driven through the ops executor seam (ARC-SPEC-009).
 //!
 //! These cover the decisions the executor makes that `ssl-toolbox-core` does
 //! not: when a private key may be created implicitly, when a passphrase is

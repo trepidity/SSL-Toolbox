@@ -44,7 +44,7 @@ A bare `ssl-toolbox` prints help (not an error path beyond that).
 2. V-2 — Verify by reading `crates/ssl-toolbox/Cargo.toml`; expected result: the dependency list above.
 
 ## Evidence
-Source: ARCHITECTURE.md §2.1. at commit 067d558.
+Source: ARCHITECTURE.md §2.1 at commit 067d558.
 
 ## Open Questions
 "No interactive menu" duplicates the removal note in §10; WFL-ADR-001 holds the decision and this record holds the crate contract.

@@ -46,7 +46,7 @@ A write is atomic in effect: sealing happens before the file is touched, and the
 1. V-1 — Verify at the persisted-state seam that the vault file is mode `0o600` in a `0o700` directory on Unix and contains only ciphertext envelope fields; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §3.1 (credentials.vault), §11.3 rule 7. at commit 067d558.
+Source: ARCHITECTURE.md §3.1 (credentials.vault), §11.3 rule 7 at commit 067d558.
 
 ## Open Questions
 None.

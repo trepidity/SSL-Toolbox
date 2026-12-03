@@ -40,7 +40,7 @@ Accepted because: for the overwhelming majority of ssl-toolbox users, "longest a
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §13 (term_days on Sectigo submission defaults to the longest available), §9.5. at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §13 (term_days on Sectigo submission defaults to the longest available), §9.5 at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 `ca submit` already exposes `--term-days N` (README command reference); the legacy text still calls `--term` a future flag.

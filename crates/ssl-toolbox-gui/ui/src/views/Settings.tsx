@@ -19,7 +19,7 @@ import type { CaSettingsView, CredentialStatus } from "../lib/types";
  *    to Rust and never come back — the backend cannot return them. Fields are
  *    cleared on submit per `lib/secrets.ts`.
  * 2. **The client ID is not displayed.** Only its length crosses the boundary
- *    (ARCHITECTURE.md §11.3 rule 1). "Configured, 32 characters" is the most
+ *    (ARC-REQ-008 FR-1, FR-6). "Configured, 32 characters" is the most
  *    this screen is allowed to say about a stored identity.
  */
 export function SettingsView() {
@@ -333,7 +333,7 @@ function CredentialBadge({ status }: { status: CredentialStatus | undefined }) {
 /**
  * Where each value actually comes from.
  *
- * Configuration resolves through layers (ARCHITECTURE.md §3), so a saved value
+ * Configuration resolves through layers (CSR-SPEC-001), so a saved value
  * can be correct and still not be the one in use. Showing the layers turns
  * "why didn't my change take effect" into something answerable on screen.
  */

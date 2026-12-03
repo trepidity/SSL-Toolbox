@@ -34,7 +34,7 @@ superseded_by: []
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §10.6, §12 principle 6, §2.1a last paragraph. at commit 067d558.
+Source: ARCHITECTURE.md §10.6, §12 principle 6, §2.1a last paragraph at commit 067d558.
 
 ## Open Questions
 The legacy text says front-ends "differ only in two respects" and then lists three bullets (secret collection, input supply, rendering). All three are kept.

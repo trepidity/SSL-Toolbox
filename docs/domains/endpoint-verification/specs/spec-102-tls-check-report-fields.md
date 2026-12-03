@@ -54,7 +54,7 @@ None.
 1. V-1 — Verify by manual verification against a real endpoint (ARC-ADR-010) and by committed fixtures (`samples/*.pem`) for chain-order behavior at the fixtures seam; expected result: the field semantics above.
 
 ## Evidence
-Source: ARCHITECTURE.md §6.2. at commit 067d558. Overlaps with EPV-SPEC-001 / EPV-SPEC-002 are cited, not restated.
+Source: ARCHITECTURE.md §6.2 at commit 067d558. Overlaps with EPV-SPEC-001 / EPV-SPEC-002 are cited, not restated.
 
 ## Open Questions
 The legacy list predates `key_exchange_group`, `pq_group_probes` and `assessment`, which EPV-SPEC-001 adds; those are not repeated here.

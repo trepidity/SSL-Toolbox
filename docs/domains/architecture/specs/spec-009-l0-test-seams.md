@@ -47,7 +47,7 @@ A test below these seams must name why. The network-dependent verification gap i
 1. V-1 — Verify that a new automated test drives one of the seams above or names why not; expected result: stated in the test or PR.
 
 ## Evidence
-Source: ARCHITECTURE.md §2.7 (table and intro). at commit 067d558.
+Source: ARCHITECTURE.md §2.7 (table and intro) at commit 067d558.
 
 ## Open Questions
 None.

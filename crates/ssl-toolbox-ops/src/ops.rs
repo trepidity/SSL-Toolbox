@@ -7,8 +7,8 @@
 //! or React components is a front-end concern.
 //!
 //! Adding a capability means adding a variant here, which both the CLI and the
-//! GUI then expose. That is what keeps the parity contract in ARCHITECTURE.md
-//! §10.6 true by construction rather than by discipline.
+//! GUI then expose. That is what keeps the parity contract in ARC-REQ-007
+//! true by construction rather than by discipline.
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -269,7 +269,7 @@ pub enum OpRequest {
     /// Write the CA endpoint settings to user scope.
     ///
     /// Endpoint settings only. Credentials go through [`OpRequest::CaStoreCredentials`],
-    /// which is the boundary that keeps ARCHITECTURE.md §11.3 rule 2 true: no
+    /// which is the boundary that keeps ARC-REQ-008 FR-2 true: no
     /// path exists from this variant to a secret in a `*.json` file.
     #[serde(rename_all = "camelCase")]
     CaSaveSettings {
@@ -447,7 +447,7 @@ pub enum OpOutcome {
 ///
 /// Endpoint settings are returned in full; credentials are described, never
 /// returned. The `Secret` type physically cannot serialize, and the client ID is
-/// withheld by policy (ARCHITECTURE.md §11.3 rule 1).
+/// withheld by policy (ARC-REQ-008 FR-1, FR-6).
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CaSettingsView {

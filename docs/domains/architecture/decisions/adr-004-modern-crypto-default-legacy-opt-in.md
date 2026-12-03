@@ -40,7 +40,7 @@ Design principle 1 of the legacy ARCHITECTURE.md; mitigations in ARC-REQ-009 ("W
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §12 principle 1. at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §12 principle 1 at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None.

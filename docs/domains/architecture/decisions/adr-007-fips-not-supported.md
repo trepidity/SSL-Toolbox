@@ -40,7 +40,7 @@ Accepted because: cross-platform portability across a single statically-linked b
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §13 (first entry, FIPS paragraph), §11.4. at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §13 (first entry, FIPS paragraph), §11.4 at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 In ARCHITECTURE.md §13 this paragraph sits under the heading "Releases ship the CLI only" without its own heading; it is a separate tradeoff and is recorded separately.

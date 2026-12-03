@@ -45,7 +45,7 @@ With `sectigo` off, CA operations return the error "No CA plugin compiled. Build
 2. V-2 — Verify a `ca` subcommand on a `--no-default-features` build; expected result: the "No CA plugin compiled" error.
 
 ## Evidence
-Source: ARCHITECTURE.md §2.6. at commit 067d558.
+Source: ARCHITECTURE.md §2.6 at commit 067d558.
 
 ## Open Questions
 None.

@@ -44,7 +44,7 @@ Unrecognised input returns `Unknown` (not an error).
 1. V-1 — Verify with the unit tests in the `convert` module that lock this ordering; expected result: PKCS#7 PEM is `Pkcs7`, not `Pem`.
 
 ## Evidence
-Source: ARCHITECTURE.md §7.2. at commit 067d558.
+Source: ARCHITECTURE.md §7.2 at commit 067d558.
 
 ## Open Questions
 None.

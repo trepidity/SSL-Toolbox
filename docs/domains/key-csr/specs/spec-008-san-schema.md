@@ -58,7 +58,7 @@ Re-extracting SANs from a parsed cert/CSR (`extract_sans`, `extract_csr_details`
 1. V-1 — Verify at the ops-executor seam that each of the seven kinds writes the key and numbering above and that the three invalid inputs are rejected before any file is written; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §4.3. at commit 067d558.
+Source: ARCHITECTURE.md §4.3 at commit 067d558.
 
 ## Open Questions
 Extraction reaching only four SAN kinds is recorded in the legacy text as a binding limitation of the `openssl` crate; no decision record exists for it.

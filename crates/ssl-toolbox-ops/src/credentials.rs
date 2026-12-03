@@ -16,7 +16,7 @@
 //! Environment stays on top deliberately. CI jobs, containers, and jump hosts
 //! already export these variables and must keep working untouched; the vault is
 //! the answer for an interactive desktop, not a replacement for automation
-//! (ARCHITECTURE.md §3).
+//! (CSR-SPEC-004, CSR-ADR-004).
 //!
 //! ## Why a passphrase
 //!
@@ -59,8 +59,8 @@ pub enum CredentialSource {
 
 /// What a front-end may know about the stored credentials.
 ///
-/// Note what is absent: the client ID itself. ARCHITECTURE.md §11.3 rule 1 puts
-/// `SCM_CLIENT_ID` on the never-printed list alongside the secret, and §9.1
+/// Note what is absent: the client ID itself. ARC-REQ-008 (FR-1, FR-6) puts
+/// `SCM_CLIENT_ID` on the never-printed list alongside the secret, and CA-SPEC-004
 /// already established the length as the one detail safe to surface. So the UI
 /// can say "a credential is configured, 32 characters, held in the vault" and
 /// cannot say which account it belongs to.

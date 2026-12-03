@@ -36,7 +36,7 @@ None.
 1. V-1 — Verify against fixtures that the `csr` field in the enroll body has no armor and no line breaks; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §9.6. at commit 067d558.
+Source: ARCHITECTURE.md §9.6 at commit 067d558.
 
 ## Open Questions
 None.

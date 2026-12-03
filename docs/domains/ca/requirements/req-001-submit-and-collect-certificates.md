@@ -34,7 +34,7 @@ superseded_by: []
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §1, §8, §9.1, §9.4, §9.5, §9.6. at commit 067d558.
+Source: ARCHITECTURE.md §1, §8, §9.1, §9.4, §9.5, §9.6 at commit 067d558.
 
 ## Open Questions
 None.

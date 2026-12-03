@@ -36,7 +36,7 @@ None.
 1. V-1 — Verify against a real endpoint (ARC-ADR-010) that with `--no-verify` the cipher, version probing and chain are reported and `validation` is `None`; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §6.6. at commit 067d558.
+Source: ARCHITECTURE.md §6.6 at commit 067d558.
 
 ## Open Questions
 The legacy text says `--no-verify` disables chain validation only yet sets the whole `validation` field to `None` (hostname and expiry are then also not reported as a validation result). Kept as written; EPV-ADR-012 (validation failures in the verdict) interacts with this.

@@ -40,7 +40,7 @@ A persistence failure is swallowed (WFL-ADR-002).
 1. V-1 — Verify at the ops-executor seam the list ordering, dedup and truncation rules and the read path `CaListRequests`; expected result: yes. The write path runs only after a successful CA submission and is a known seam gap (WFL-ADR-003).
 
 ## Evidence
-Source: ARCHITECTURE.md §10.3a. at commit 067d558.
+Source: ARCHITECTURE.md §10.3a at commit 067d558.
 
 ## Open Questions
 None.

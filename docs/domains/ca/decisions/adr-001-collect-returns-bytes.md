@@ -40,7 +40,7 @@ A silent corruption with no error attached is worse than a type that forces the 
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §9.4 (Collection returns Vec<u8>). at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §9.4 (Collection returns Vec<u8>) at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None.

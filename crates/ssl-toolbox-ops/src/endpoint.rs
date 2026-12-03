@@ -238,7 +238,7 @@ pub fn sanitize_filename_component(value: &str) -> String {
 mod tests {
     use super::*;
 
-    // L2 — hand-written parser over untrusted input (ARCHITECTURE.md §2.7).
+    // L2 — hand-written parser over untrusted input (ARC-SPEC-009).
     // Users paste URLs, bare hosts, and IPv6 literals interchangeably; a
     // mis-parse silently verifies the wrong endpoint and reports it as healthy.
 

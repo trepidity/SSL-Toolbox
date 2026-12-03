@@ -40,7 +40,7 @@ Stated in the legacy section 2.7 as a "Known seam gap".
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §2.7 (Known seam gap). at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §2.7 (Known seam gap) at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None.

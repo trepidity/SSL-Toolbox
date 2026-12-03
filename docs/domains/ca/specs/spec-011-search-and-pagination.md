@@ -42,7 +42,7 @@ A row whose detail lookup fails is left partly blank rather than failing the sea
 1. V-1 — Verify response parsing against the committed fixtures in `crates/ssl-toolbox-ca-sectigo/tests/fixtures/`; expected result: parsing matches. The request shape has been exercised against a live tenant (legacy text; not re-verified here).
 
 ## Evidence
-Source: ARCHITECTURE.md §9.8 (first four paragraphs and Verification status). at commit 067d558.
+Source: ARCHITECTURE.md §9.8 (first four paragraphs and Verification status) at commit 067d558.
 
 ## Open Questions
 None.
