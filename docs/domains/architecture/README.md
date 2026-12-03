@@ -40,6 +40,7 @@ Prefix `ARC`. Workspace architecture, crate boundaries, cross-cutting contracts 
 | [ARC-ADR-016](decisions/adr-016-releases-ship-cli-and-windows-installers.md) | Releases ship the CLI and Windows desktop installers | proposed | Supersedes ARC-ADR-009; five CLI archives, MSI and NSIS installers, sha256sums.txt; no macOS/Linux desktop bundles |
 | [ARC-ADR-017](decisions/adr-017-core-module-table-matches-code.md) | ARC-SPEC-004 lists every module `ssl-toolbox-core` declares | proposed | Thirteen modules incl. assessment, ldap, vault; dependency list corrected |
 | [ARC-ADR-018](decisions/adr-018-front-end-differences-are-three.md) | ARC-REQ-007 counts three deliberate front-end differences | proposed | Count follows the list: secret collection, input supply, rendering |
+| [ARC-ADR-019](decisions/adr-019-ci-builds-gui-on-linux.md) | CI installs the Tauri Linux libraries and builds the GUI frontend before the cargo steps | proposed | Root-cause CI fix (#3, PR #4); whole workspace stays under the gates |
 
 ## Specifications
 
