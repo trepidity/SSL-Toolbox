@@ -189,6 +189,64 @@ fn fail_on_with_a_failed_connection_exits_1() {
     assert!(!stdout(&output).contains("Verdict:"));
 }
 
+/// EPV-ADR-021: a failed connection or handshake exits 1 for every verify
+/// command, with or without `--fail-on`; no verdict is printed.
+#[test]
+fn every_verify_command_exits_1_on_a_failed_connection_without_fail_on() {
+    let port = {
+        let listener = TcpListener::bind((HOST, 0)).unwrap();
+        listener.local_addr().unwrap().port()
+    };
+
+    for command in [
+        "verify-https",
+        "verify-ldaps",
+        "verify-smtp",
+        "verify-sql-server",
+    ] {
+        let home = scratch_home(command);
+        let output = Command::new(BINARY)
+            .args([command, "-H", HOST, "-p", &port.to_string(), "--no-verify"])
+            .current_dir(&home)
+            .env_clear()
+            .env("HOME", &home)
+            .env("PATH", std::env::var("PATH").unwrap_or_default())
+            .output()
+            .expect("the ssl-toolbox binary should run");
+
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{command}: {}",
+            stdout(&output)
+        );
+        assert!(!stdout(&output).contains("Verdict:"), "{command}");
+        assert!(
+            !String::from_utf8_lossy(&output.stderr).is_empty(),
+            "{command} prints the error"
+        );
+    }
+}
+
+/// EPV-ADR-021: a failed handshake (the peer accepts TCP and closes) exits 1.
+#[test]
+fn a_failed_handshake_exits_1_without_fail_on() {
+    let listener = TcpListener::bind((HOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handle = std::thread::spawn(move || {
+        // Accept and drop the connection without speaking TLS.
+        for stream in listener.incoming().take(8) {
+            drop(stream);
+        }
+    });
+
+    let output = verify_https("handshake", port, &[]);
+
+    assert_eq!(output.status.code(), Some(1), "{}", stdout(&output));
+    assert!(!stdout(&output).contains("Verdict:"));
+    drop(handle);
+}
+
 /// An unknown threshold is rejected by clap (exit 2), not silently ignored.
 #[test]
 fn fail_on_rejects_an_unknown_threshold() {

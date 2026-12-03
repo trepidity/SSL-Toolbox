@@ -745,15 +745,10 @@ fn verify(
 
     let result = match result {
         Ok(result) => result,
-        Err(error) => {
-            // The failure is already recorded in the validation log by ops.
-            if fail_on.is_some() {
-                // A CI gate must not read "could not connect" as "not at risk".
-                return Err(error);
-            }
-            eprintln!("Error: {error}");
-            return Ok(ExitCode::SUCCESS);
-        }
+        // EPV-ADR-021: a connection, upgrade or handshake failure exits 1 with
+        // or without `--fail-on`, so no caller reads it as success. The failure is
+        // already recorded in the validation log by ops.
+        Err(error) => return Err(error),
     };
 
     let OpOutcome::EndpointVerified(verification) = result.outcome else {
