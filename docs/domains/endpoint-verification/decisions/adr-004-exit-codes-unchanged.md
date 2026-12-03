@@ -27,15 +27,15 @@ By default exit codes stay as today. `verify-*` commands take `--fail-on <at-ris
 | --- | --- | --- |
 | Unchanged | No breakage | Scripts must parse output/JSON to gate on findings |
 | Non-zero on Critical | CI-friendly | Breaks every existing caller immediately |
-| Opt-in flag now | Both | Scope not asked for |
+| Opt-in flag (chosen, amended) | CI gate without breaking callers | One more flag |
 
 ## Rationale
-Not part of the ask; breaking callers is the costlier mistake.
+Findings never break existing callers; scripts that want a gate opt in with `--fail-on`. A failed connection is not a finding and exits 1 (EPV-ADR-021).
 
 ## Consequences
 - Positive: no caller breakage.
-- Negative: no built-in CI gate yet.
-- Follow-up: add `--fail-on` if Jared wants it.
+- Negative: a gate must pass `--fail-on`.
+- Follow-up: None.
 
 ## Dependencies
 None.

@@ -40,7 +40,7 @@ The tier depends on the curve, not the bit count.
 None.
 
 ## Evidence
-Made by Claude (Opus) on Jared's behalf on 2026-12-03 while executing EPV-PLAN-002 Task 2 (commit 8061685; live output in docs/evidence/EPV-PLAN-002/, untracked); not reviewed by the owner. Conflicts: EPV-SPEC-002 Error Behavior assumed exit 1 on a failed connection — corrected in the same commit; read EPV-ADR-004, EPV-SPEC-001/002.
+Made by Claude (Opus) on Jared's behalf on 2026-12-03 while executing EPV-PLAN-002 Task 2 (ruled at commit 8061685; the core change landed in Task 3, commit c3753e3; live output in docs/evidence/EPV-PLAN-002/, untracked); not reviewed by the owner. Conflicts: none found; read EPV-ADR-004, EPV-SPEC-001/002.
 
 ## Open Questions
 None.

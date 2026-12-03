@@ -2,14 +2,14 @@
 id: EPV-ADR-016
 type: decision
 domain: endpoint-verification
-status: proposed
+status: superseded
 owner: Jared
 release_scope: [unresolved]
 applies_to: [endpoint-verification]
 depends_on: [EPV-SPEC-002]
 external_dependencies: []
 supersedes: []
-superseded_by: []
+superseded_by: [EPV-ADR-021]
 ---
 # Deferred: verify-* exits 0 on a failed connection unless --fail-on is given
 
@@ -43,4 +43,4 @@ None.
 Made by Claude (Opus) on Jared's behalf on 2026-12-03 while executing EPV-PLAN-002 Task 2 (commit 8061685; live output in docs/evidence/EPV-PLAN-002/, untracked); not reviewed by the owner. Conflicts: EPV-SPEC-002 Error Behavior assumed exit 1 on a failed connection — corrected in the same commit; read EPV-ADR-004, EPV-SPEC-001/002.
 
 ## Open Questions
-Should a failed verification exit 1 by default? Recommended: yes.
+None. Resolved by EPV-ADR-021.

@@ -437,7 +437,7 @@ ssl-toolbox verify-https --host example.com --fail-on at-risk
 ┌─ Security Assessment ───────────────────────────────────────
 │  Verdict:        AT RISK
 │  Key Exchange:   Hybrid — X25519MLKEM768
-│  Authentication: Vulnerable — EC 256
+│  Authentication: Vulnerable — EC P-256
 │  PQ-safe:        NO
 │
 │  [CRITICAL] leaf example.com: Certificate key is EC P-256, ...

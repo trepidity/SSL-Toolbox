@@ -23,23 +23,23 @@ superseded_by: []
 - EPV-ADR-020 — the observed contract and the gap against "chain validation only".
 
 ## Inputs and Outputs
-`--no-verify` skips certificate validation entirely: the hostname, expiry and chain checks all do not run (EPV-ADR-020, proposed). The CLI help for the flag reads "Skip certificate validation".
+`--no-verify` skips chain (trust) validation only (EPV-ADR-030, proposed). The CLI help for the flag reads "Skip certificate chain (trust) validation".
 
-Still performed and reported with `--no-verify`: the negotiated cipher, TLS version probing, post-quantum group probes, the cipher scan (with `--full-scan`), chain extraction and certificate details (including each certificate's validity dates, shown as data and not judged), and the crypto assessment.
+Still performed and reported with `--no-verify`: the hostname match and expiry check, the negotiated cipher, TLS version probing, post-quantum group probes, the cipher scan (with `--full-scan`), chain extraction and certificate details, and the crypto assessment. Hostname and expiry failures produce `CERTIFICATE_INVALID` (EPV-SPEC-002).
 
-Not performed and not reported: hostname match, expiry check, chain validation. No `CERTIFICATE_INVALID` finding is produced (EPV-ADR-012), so the verdict and `--fail-on` come from crypto findings only. An expired or wrong-name certificate therefore reports no validation failure under `--no-verify`.
+Not performed: chain validation against the trust store.
 
 ## States and Transitions
 None.
 
 ## Interfaces
-The `validation` field is `None` when `--no-verify` is passed; otherwise it contains all three sub-checks (EPV-SPEC-102). The CLI omits the validation block when it is `None`, and the desktop app shows "Certificate validation was not requested." The same flag applies to `verify-https`, `verify-ldaps`, `verify-smtp` and `verify-sql-server`.
+With `--no-verify` the `validation` field is `Some` with `chain_valid: None` and the hostname and expiry sub-checks set; otherwise all three are set (EPV-SPEC-102). The CLI renders the chain check as `not checked (--no-verify)`; the desktop app likewise. The same flag applies to `verify-https`, `verify-ldaps`, `verify-smtp` and `verify-sql-server`.
 
 ## Error Behavior
 None.
 
 ## Verification Obligations
-1. V-1 — Verify against a real endpoint (ARC-ADR-010) that with `--no-verify` the cipher, version probing and chain are reported, `validation` is `None` and no `CERTIFICATE_INVALID` finding appears; expected result: yes.
+1. V-1 — Verify against a real endpoint (ARC-ADR-010) that with `--no-verify` the cipher, version probing and chain are reported, `chain_valid` is `None`, hostname and expiry are reported, and an expired certificate (e.g. expired.badssl.com) yields `CERTIFICATE_INVALID` for `expiry` but not `chain`; expected result: yes.
 
 ## Evidence
 Source: ARCHITECTURE.md §6.6 at commit 067d558; reconciled to `crates/ssl-toolbox-core/src/tls.rs` (lines 358-362) and `assessment.rs` (EPV-ADR-020).

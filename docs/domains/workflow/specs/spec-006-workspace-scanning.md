@@ -40,7 +40,7 @@ Any other file, including a `.p7b` / `.p7c` without `chain` in its name, is not 
 
 Symlinks are skipped, directories and files alike, so the scan never leaves `root` through one (IWH-05). Unreadable directories are skipped silently. Results are sorted by path.
 
-The scan stops descending once 200 files are collected. The limit is checked when a directory scan starts and after each subdirectory returns, not per file, so a single directory is read in full and a result can exceed 200 files. The detected workflow is the family (by file stem) with the highest score, with a bonus for having both a cert and a key.
+The scan never returns more than 200 files: the cap is checked before each file is added and descent stops when it is reached (WFL-ADR-006, proposed). The detected workflow is the family (by file stem) with the highest score, with a bonus for having both a cert and a key.
 
 ## States and Transitions
 None.

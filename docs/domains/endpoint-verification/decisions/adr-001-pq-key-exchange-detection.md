@@ -20,7 +20,7 @@ How ssl-toolbox learns whether an endpoint uses ML-KEM key exchange. Excludes ce
 The negotiated cipher suite name does not reveal the TLS 1.3 key exchange group. The vendored OpenSSL is 3.5.5 (openssl-src 300.5.5), which supports ML-KEM hybrid and pure groups and `SSL_get0_group_name`; the openssl crate wraps neither the group name nor a getter.
 
 ## Decision
-Read the negotiated group after every default handshake with `openssl_sys::SSL_get0_group_name` (one documented unsafe call; adds `openssl-sys` and `foreign-types` 0.3 as direct core dependencies, both already in Cargo.lock). In full scan, additionally probe each ML-KEM group alone.
+Read the negotiated group after every default handshake with `openssl_sys::SSL_get0_group_name` (one documented unsafe call; adds `openssl-sys` and `foreign-types` 0.3 as direct core dependencies, both already in Cargo.lock). In full scan, additionally probe each ML-KEM group alone. Amended by EPV-ADR-010: the group probes run on every HTTPS/LDAPS verification; EPV-ADR-022: the negotiated group governs the status.
 
 ## Alternatives
 | Option | Benefits | Costs or limitations |

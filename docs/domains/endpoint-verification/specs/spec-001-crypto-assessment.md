@@ -53,12 +53,12 @@ Cipher names may be IANA (`TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA`) or OpenSSL (`ECD
 | Code | Severity | Category | Fires when |
 | --- | --- | --- | --- |
 | `LEGACY_PROTOCOL` | Critical | Protocol | `version_support` has TLS 1.0 or TLS 1.1 supported (one finding each); or `version_support` empty and negotiated protocol is `SSLv3`, `TLSv1` or `TLSv1.1` |
-| `NO_TLS13` | Warning | Protocol | `version_support` non-empty and TLS 1.3 unsupported; or empty and negotiated protocol is not `TLSv1.3`. Message says PQ hybrid key exchange requires TLS 1.3 |
+| `NO_TLS13` | Warning | Protocol | Negotiated protocol is not `TLSv1.3` and either `version_support` is empty or it reports TLS 1.3 unsupported (a negotiated TLS 1.3 proves support — EPV-ADR-024, proposed). Message says PQ hybrid key exchange requires TLS 1.3 |
 | `WEAK_CIPHER` | Critical | Cipher | NULL, EXPORT/`EXP`, anonymous (`_anon_`, `ADH-`, `AECDH-`), RC4, single DES, 3DES (`3DES`, `DES-CBC3`, `DES_EDE`), RC2, IDEA, MD5 MAC, or secret bits < 128 (bits 0 with name `Unknown` excluded) |
 | `CBC_MODE_CIPHER` | Warning | Cipher | CBC block-cipher suite only (stream and NULL suites excluded) — EPV-ADR-007, proposed |
 | `NO_FORWARD_SECRECY` | Warning | Cipher | Static RSA key exchange: IANA `TLS_RSA_WITH_`; OpenSSL name not starting `ECDHE-`, `DHE-`, `EDH-`, `ADH-`, `AECDH-` and not a TLS 1.3 suite |
 | `TRUNCATED_TAG_CIPHER` | Warning | Cipher | `CCM_8` / `CCM8` |
-| `LEGACY_ONLY_ENDPOINT` | Critical | Protocol | Default handshake failed and the probe-profile fallback succeeded (HTTPS/LDAPS) — EPV-ADR-008, proposed |
+| `LEGACY_ONLY_ENDPOINT` | Critical | Protocol | Default handshake failed twice and the probe-profile fallback succeeded (HTTPS/LDAPS) — EPV-ADR-008, EPV-ADR-023, proposed |
 | `CLASSICAL_KEY_EXCHANGE` | Critical | KeyExchange | Key exchange status Vulnerable and not interim (tiering: EPV-SPEC-002, EPV-ADR-002). Subject: the group, or the suite's key exchange for TLS ≤ 1.2 with no group |
 | `PQ_KEY_EXCHANGE` | Info | KeyExchange | Key exchange status Hybrid or PostQuantum; subject lists the PQ group(s) observed |
 | `KEY_EXCHANGE_UNKNOWN` | Warning | KeyExchange | Key exchange status Unknown |
@@ -68,12 +68,12 @@ Cipher names may be IANA (`TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA`) or OpenSSL (`ECD
 | `WEAK_SIGNATURE` | Critical | Certificate | Signature algorithm contains md2, md4, md5 or sha1 (case-insensitive) and the cert is not self-signed (`common_name == issuer`, as `display.rs::is_self_signed`) |
 | `RSA_EC_CERTIFICATE_KEY` | Critical | Certificate | Tiered by EPV-SPEC-002 / EPV-ADR-002: Critical tier only (DSA, EdDSA, EC other than P-384/P-521); RSA ≥ 2048 and P-384/P-521 become `INTERIM_CERTIFICATE_KEY` (Warning) |
 
-Messages, derived subjects and detail strings: as implemented in `assessment.rs` — EPV-ADR-009, proposed. Certificate subject: `<position> <common_name>` where position is `leaf`, `intermediate N` or `root` by chain index (last cert self-signed = `root`).
+Messages, derived subjects and detail strings: as implemented in `assessment.rs` — EPV-ADR-009, proposed. Protocols in subjects and messages read `SSL 3.0`/`TLS 1.0`…`TLS 1.3` — EPV-ADR-026, proposed. Certificate subject: `<position> <common_name>` where position is `leaf`, `intermediate N` or `root` by chain index (last cert self-signed = `root`).
 
 Key exchange status:
 - Group name contains `MLKEM` (case-insensitive) with a classical prefix (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, …) → Hybrid; pure `MLKEM512/768/1024` → PostQuantum; any other group (`x25519`, `x448`, `secp*`, `prime256v1`, `brainpool*`, `ffdhe*`) → Vulnerable.
 - Group `None`: TLS 1.2 or older suite → Vulnerable (detail names ECDHE, DHE or RSA from the suite); otherwise Unknown.
-- Status is the best of the negotiated group and every supported `pq_group_probes` entry (PostQuantum > Hybrid > Vulnerable > Unknown). Detail: `<negotiated group or "none">` plus `; server also accepts <groups>` when probes add groups.
+- When a group was negotiated, status is that group's classification; probe-accepted groups are capability only (EPV-ADR-022, proposed). When none was negotiated, status is the best of every supported `pq_group_probes` entry and the suite rule (PostQuantum > Hybrid > Vulnerable > Unknown). Detail: `<negotiated group or "none">` plus `; server also accepts <groups>` when probes add groups.
 
 Authentication status, over every cert in `cert_chain`: empty chain → Unknown. Each cert contributes its key algorithm, and its signature algorithm unless self-signed. PostQuantum only if every contribution is ML-DSA/SLH-DSA (signature names containing `ML-DSA`/`MLDSA`/`SLH-DSA`/`SLHDSA`); Vulnerable if any contribution is RSA/EC/EdDSA/DSA (key algorithms above; signatures containing `RSA`, `ecdsa`, `ED25519`, `ED448`, `DSA` not preceded by `ML-`/`SLH-`); otherwise Unknown. Detail lists the leaf key (`RSA 2048`), and `chain signed with <alg>` for distinct classical signatures.
 
@@ -102,7 +102,7 @@ None.
 | A group not supported by the vendored OpenSSL | Probe omitted from `pq_group_probes` | None |
 | Old audit entries without assessment fields | No assessment comparison lines; no spurious changes | Next run compares |
 | Old JSON without new fields | Deserializes with defaults | None |
-| Default handshake fails (HTTPS/LDAPS) | Retry with probe profile; on success assess and add `LEGACY_ONLY_ENDPOINT`; else original error — EPV-ADR-008, proposed | None |
+| Default handshake fails (HTTPS/LDAPS) | Retry once with the default profile (EPV-ADR-023); if that fails, retry with probe profile; on success assess and add `LEGACY_ONLY_ENDPOINT`; else original error — EPV-ADR-008, proposed | None |
 | Suite not loadable by the vendored OpenSSL (RC4, DES, 3DES, IDEA, SEED, EXPORT) | Not probed by the full scan; classified only if negotiated — EPV-ADR-006, proposed | None |
 
 ## Verification Obligations

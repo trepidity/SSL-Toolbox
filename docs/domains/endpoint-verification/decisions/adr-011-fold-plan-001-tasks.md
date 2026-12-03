@@ -40,7 +40,7 @@ Avoids double work on the same rendering and audit code.
 None.
 
 ## Evidence
-Made by Claude (Opus) on Jared's behalf on 2026-12-03 while writing EPV-SPEC-002 / EPV-PLAN-002; not reviewed by the owner. Conflicts: amends EPV-ADR-001 (proposed) where noted; read EPV-ADR-001..009, EPV-SPEC-001.
+Made by Claude (Opus) on Jared's behalf on 2026-12-03 while writing EPV-SPEC-002 / EPV-PLAN-002; not reviewed by the owner. Conflicts: none found; read EPV-ADR-001..009, EPV-SPEC-001.
 
 ## Open Questions
 None.

@@ -63,4 +63,4 @@ None.
 Source: ARCHITECTURE.md §10.4 at commit 067d558. Replay items from the resolved hardening board (docs/history/superpowers/boards/2026-04-15-interactive-workflow-hardening-execution-board.md, IWH-01/03/07) are placed per WFL-ADR-004; the contract above is checked against `crates/ssl-toolbox-ops/src/workflow.rs` and `ops.rs`.
 
 ## Open Questions
-The board's third replay fix (IWH-07: "`NewConfig` replay falls back for jobs without `replay_data`") has no implementation to describe. No code in the workspace reads `replay_data` to rerun an action (the replay builders lived in the interactive CLI menu removed in 2.1, WFL-ADR-001; the GUI types mirror the field only), and a `NewConfig` job records no `replay_data`. What the code does: it loads old jobs without failing (above). Whether a front-end should consume `replay_data` is for the owner (WFL-ADR-004).
+None. The board's IWH-07 item is obsolete (WFL-ADR-007).

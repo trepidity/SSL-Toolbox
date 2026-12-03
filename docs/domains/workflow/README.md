@@ -18,6 +18,8 @@ Prefix `WFL`. Workflow memory, persistent state, palette and workspace scanning.
 | [WFL-ADR-003](decisions/adr-003-ca-request-recording-seam-gap.md) | The CA request recording path is not exercised at L0 (known seam gap) | proposed | Recording runs only after a successful CA submission; read path and list rules are covered |
 | [WFL-ADR-004](decisions/adr-004-recent-jobs-replay-contract.md) | WFL-SPEC-005 states the replay behaviours the code implements and leaves open the one it does not | proposed | Convert format, profile and old-state loading are contract; no replay consumer exists |
 | [WFL-ADR-005](decisions/adr-005-workspace-scan-contract-matches-code.md) | WFL-SPEC-006 states the scan behaviours the code implements, including its soft file cap | proposed | Compound PEM names, all symlinks skipped, chain precedence, cap checked per directory |
+| [WFL-ADR-006](decisions/adr-006-workspace-scan-hard-cap.md) | The workspace scan stops at 200 files | proposed | Hard cap, checked per file |
+| [WFL-ADR-007](decisions/adr-007-iwh-07-obsolete.md) | The `NewConfig` replay fallback item is obsolete | proposed | No replay consumer since 2.1 |
 
 ## Specifications
 
