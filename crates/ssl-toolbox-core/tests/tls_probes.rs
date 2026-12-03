@@ -15,7 +15,7 @@ use ssl_toolbox_core::smtp::connect_and_check_smtp;
 use ssl_toolbox_core::tls::{
     connect_and_check, probe_pq_groups, probe_protocol_cipher_support, probe_tls_versions,
 };
-use ssl_toolbox_core::{FindingSeverity, PqStatus, TlsVersionProbeResult};
+use ssl_toolbox_core::{FindingCategory, FindingSeverity, PqStatus, TlsVersionProbeResult};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
@@ -411,4 +411,86 @@ fn smtp_result_uses_standard_cipher_name_and_records_group() {
     assert_eq!(result.key_exchange_group.as_deref(), Some(HYBRID_GROUP));
     assert_eq!(result.assessment.pq.key_exchange, PqStatus::Hybrid);
     assert!(result.pq_group_probes.is_empty());
+}
+
+/// EPV-ADR-008: an endpoint the default client cannot reach is still assessed.
+#[test]
+fn tls10_only_endpoint_is_assessed_and_flagged_legacy_only() {
+    let server = TestServer::start(|b| legacy_level0(b, SslVersion::TLS1, "ALL:@SECLEVEL=0"));
+
+    let result = connect_and_check(HOST, server.port, false, false).unwrap();
+
+    assert_eq!(result.cipher.protocol, "TLSv1");
+    assert_eq!(
+        version_pairs(&result.version_support),
+        vec![
+            ("TLS 1.0", true),
+            ("TLS 1.1", false),
+            ("TLS 1.2", false),
+            ("TLS 1.3", false),
+        ]
+    );
+    let protocol_findings: Vec<(&str, FindingSeverity, &str)> = result
+        .assessment
+        .findings
+        .iter()
+        .filter(|finding| finding.category == FindingCategory::Protocol)
+        .map(|finding| {
+            (
+                finding.code.as_str(),
+                finding.severity,
+                finding.subject.as_str(),
+            )
+        })
+        .collect();
+    let endpoint = format!("{HOST}:{}", server.port);
+    assert_eq!(
+        protocol_findings,
+        vec![
+            ("LEGACY_PROTOCOL", FindingSeverity::Critical, "TLS 1.0"),
+            (
+                "LEGACY_ONLY_ENDPOINT",
+                FindingSeverity::Critical,
+                endpoint.as_str()
+            ),
+            ("NO_TLS13", FindingSeverity::Warning, "TLS 1.3"),
+        ]
+    );
+    let only = result
+        .assessment
+        .findings
+        .iter()
+        .find(|finding| finding.code == "LEGACY_ONLY_ENDPOINT")
+        .unwrap();
+    assert_eq!(
+        only.message,
+        "A default modern client (OpenSSL 3.5) cannot connect; the endpoint only accepted legacy protocol or cipher settings."
+    );
+}
+
+#[test]
+fn normal_tls13_server_has_no_legacy_only_finding() {
+    let server = TestServer::start(|b| tls13_with_groups(b, HYBRID_GROUP));
+
+    let result = connect_and_check(HOST, server.port, false, false).unwrap();
+
+    assert!(
+        !result
+            .assessment
+            .findings
+            .iter()
+            .any(|finding| finding.code == "LEGACY_ONLY_ENDPOINT")
+    );
+}
+
+#[test]
+fn unreachable_endpoint_returns_the_original_default_handshake_error() {
+    let port = {
+        let listener = TcpListener::bind((HOST, 0)).unwrap();
+        listener.local_addr().unwrap().port()
+    };
+
+    let error = connect_and_check(HOST, port, false, false).unwrap_err();
+
+    assert_eq!(error.to_string(), "Failed to connect to endpoint");
 }

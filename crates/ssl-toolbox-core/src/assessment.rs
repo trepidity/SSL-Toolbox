@@ -50,6 +50,26 @@ pub fn assess(result: &TlsCheckResult) -> CryptoAssessment {
     }
 }
 
+/// Add a finding computed outside `assess` and restore the sort order; it lands
+/// after existing findings of the same severity and category.
+pub(crate) fn add_finding(assessment: &mut CryptoAssessment, added: SecurityFinding) {
+    assessment.findings.push(added);
+    assessment
+        .findings
+        .sort_by_key(|finding| (Reverse(finding.severity), finding.category));
+}
+
+/// EPV-ADR-008: the default handshake failed but the legacy probe profile worked.
+pub(crate) fn legacy_only_endpoint_finding(host: &str, port: u16) -> SecurityFinding {
+    finding(
+        "LEGACY_ONLY_ENDPOINT",
+        FindingSeverity::Critical,
+        FindingCategory::Protocol,
+        format!("{host}:{port}"),
+        "A default modern client (OpenSSL 3.5) cannot connect; the endpoint only accepted legacy protocol or cipher settings.",
+    )
+}
+
 fn finding(
     code: &str,
     severity: FindingSeverity,
@@ -196,6 +216,22 @@ impl SuiteName {
             .any(|prefix| self.upper.starts_with(prefix))
     }
 
+    /// A CBC block-cipher suite: IANA `_CBC_`, or an OpenSSL name of an
+    /// AES/CAMELLIA/ARIA/SEED/IDEA/DES suite that is not AEAD (EPV-ADR-007).
+    /// Stream (RC4) and NULL suites are not CBC.
+    fn is_cbc(&self) -> bool {
+        if self.is_tls13() || self.is_aead() {
+            return false;
+        }
+        self.has_token("CBC")
+            || self.tokens.iter().any(|token| {
+                token.starts_with("AES")
+                    || token.starts_with("CAMELLIA")
+                    || token.starts_with("ARIA")
+                    || matches!(token.as_str(), "SEED" | "IDEA" | "DES" | "DES40" | "3DES")
+            })
+    }
+
     fn truncated_tag(&self) -> bool {
         self.upper.contains("CCM_8") || self.upper.contains("CCM8")
     }
@@ -292,11 +328,11 @@ fn suite_findings(cipher: &CipherInfo, protocol: &str) -> Vec<SecurityFinding> {
             "Cipher suite is weak (NULL, export, anonymous, RC4, DES, 3DES, RC2, IDEA, MD5 or under 128-bit).",
         );
     }
-    if !suite.is_tls13() && !suite.is_aead() {
+    if suite.is_cbc() {
         add(
             "CBC_MODE_CIPHER",
             FindingSeverity::Warning,
-            "Cipher suite is not AEAD (CBC mode or a stream cipher).",
+            "Cipher suite uses CBC mode; prefer an AEAD suite (GCM or ChaCha20-Poly1305).",
         );
     }
     if !suite.is_tls13() && suite.lacks_forward_secrecy() {
@@ -780,28 +816,16 @@ mod tests {
             (
                 "TLS_RSA_WITH_RC4_128_MD5",
                 128,
-                &["WEAK_CIPHER", "CBC_MODE_CIPHER", "NO_FORWARD_SECRECY"],
+                &["WEAK_CIPHER", "NO_FORWARD_SECRECY"],
             ),
-            (
-                "ECDHE-RSA-RC4-SHA",
-                128,
-                &["WEAK_CIPHER", "CBC_MODE_CIPHER"],
-            ),
+            ("ECDHE-RSA-RC4-SHA", 128, &["WEAK_CIPHER"]),
             (
                 "TLS_RSA_WITH_NULL_SHA",
                 0,
-                &["WEAK_CIPHER", "CBC_MODE_CIPHER", "NO_FORWARD_SECRECY"],
+                &["WEAK_CIPHER", "NO_FORWARD_SECRECY"],
             ),
-            (
-                "NULL-SHA256",
-                0,
-                &["WEAK_CIPHER", "CBC_MODE_CIPHER", "NO_FORWARD_SECRECY"],
-            ),
-            (
-                "EXP-RC4-MD5",
-                40,
-                &["WEAK_CIPHER", "CBC_MODE_CIPHER", "NO_FORWARD_SECRECY"],
-            ),
+            ("NULL-SHA256", 0, &["WEAK_CIPHER", "NO_FORWARD_SECRECY"]),
+            ("EXP-RC4-MD5", 40, &["WEAK_CIPHER", "NO_FORWARD_SECRECY"]),
             (
                 "TLS_RSA_EXPORT_WITH_DES40_CBC_SHA",
                 40,
@@ -824,6 +848,14 @@ mod tests {
                 128,
                 &["WEAK_CIPHER", "CBC_MODE_CIPHER", "NO_FORWARD_SECRECY"],
             ),
+            ("NULL-MD5", 0, &["WEAK_CIPHER", "NO_FORWARD_SECRECY"]),
+            ("ADH-RC4-MD5", 128, &["WEAK_CIPHER"]),
+            (
+                "CAMELLIA128-SHA",
+                128,
+                &["CBC_MODE_CIPHER", "NO_FORWARD_SECRECY"],
+            ),
+            ("ECDHE-RSA-ARIA128-SHA", 128, &["CBC_MODE_CIPHER"]),
             ("ECDHE-RSA-AES128-GCM-SHA256", 64, &["WEAK_CIPHER"]),
             ("ECDHE-RSA-AES128-SHA", 128, &["CBC_MODE_CIPHER"]),
             (
@@ -857,6 +889,30 @@ mod tests {
         for (name, bits, expected) in cases {
             assert_eq!(cipher_codes(name, *bits), *expected, "suite {name}");
         }
+    }
+
+    /// EPV-ADR-007: the exact CBC message.
+    #[test]
+    fn cbc_finding_message_is_exact() {
+        let mut result = modern_result();
+        result.cipher_scan = vec![crate::TlsCipherScanResult {
+            protocol: "TLS 1.2".to_string(),
+            tested_cipher_count: 1,
+            supported_ciphers: vec![CipherInfo {
+                name: "ECDHE-RSA-AES128-SHA".to_string(),
+                bits: 128,
+                protocol: "TLSv1.2".to_string(),
+            }],
+        }];
+        let finding = assess(&result)
+            .findings
+            .into_iter()
+            .find(|f| f.code == "CBC_MODE_CIPHER")
+            .unwrap();
+        assert_eq!(
+            finding.message,
+            "Cipher suite uses CBC mode; prefer an AEAD suite (GCM or ChaCha20-Poly1305)."
+        );
     }
 
     #[test]

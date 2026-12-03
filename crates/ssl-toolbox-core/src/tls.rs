@@ -8,7 +8,7 @@ use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
-use crate::assessment::assess;
+use crate::assessment::{add_finding, assess, legacy_only_endpoint_finding};
 use crate::validation::validate_peer_cert;
 use crate::x509_utils::{collect_peer_chain_report, x509_to_cert_details, x509_to_pem_string};
 use crate::{
@@ -162,10 +162,7 @@ pub fn perform_tls_handshake(
 /// protocols and weak suites are reachable, pinned to a single protocol version
 /// (EPV-ADR-003). No application data is ever sent.
 fn probe_builder(version: SslVersion) -> Result<SslConnectorBuilder> {
-    let mut builder =
-        SslConnector::builder(SslMethod::tls()).context("Failed to create SSL connector")?;
-    builder.set_verify(SslVerifyMode::NONE);
-    builder.set_security_level(0);
+    let mut builder = legacy_builder()?;
     builder
         .set_min_proto_version(Some(version))
         .context("Failed to set min TLS version")?;
@@ -173,6 +170,25 @@ fn probe_builder(version: SslVersion) -> Result<SslConnectorBuilder> {
         .set_max_proto_version(Some(version))
         .context("Failed to set max TLS version")?;
     Ok(builder)
+}
+
+/// The probe profile with no version pinned: no verification, security level 0.
+fn legacy_builder() -> Result<SslConnectorBuilder> {
+    let mut builder =
+        SslConnector::builder(SslMethod::tls()).context("Failed to create SSL connector")?;
+    builder.set_verify(SslVerifyMode::NONE);
+    builder.set_security_level(0);
+    Ok(builder)
+}
+
+/// Retry handshake for an endpoint the default client could not reach
+/// (EPV-ADR-008): probe profile, permissive cipher list, TLS 1.3 defaults.
+fn legacy_fallback_handshake(host: &str, port: u16) -> Result<openssl::ssl::SslStream<TcpStream>> {
+    let mut builder = legacy_builder()?;
+    builder
+        .set_cipher_list(PROBE_CIPHER_LIST)
+        .context("Failed to set probe cipher list")?;
+    handshake(host, port, builder)
 }
 
 fn handshake(
@@ -262,8 +278,14 @@ pub fn connect_and_check(
 ) -> Result<TlsCheckResult> {
     // Default handshake (let OpenSSL negotiate best available)
     // Always connect without verification for probing; we do validation separately
-    let ssl_stream = perform_tls_handshake(host, port, None, None, false)
-        .context("Failed to connect to endpoint")?;
+    let (ssl_stream, legacy_only) = match perform_tls_handshake(host, port, None, None, false) {
+        Ok(stream) => (stream, false),
+        Err(default_error) => match legacy_fallback_handshake(host, port) {
+            Ok(stream) => (stream, true),
+            // Both failed: report the default handshake's error.
+            Err(_) => return Err(default_error.context("Failed to connect to endpoint")),
+        },
+    };
 
     let mut result = build_result_from_tls_stream(&ssl_stream, host, port, verify)?;
 
@@ -287,6 +309,12 @@ pub fn connect_and_check(
     result.cipher_scan = cipher_scan;
     result.pq_group_probes = pq_group_probes;
     result.assessment = assess(&result);
+    if legacy_only {
+        add_finding(
+            &mut result.assessment,
+            legacy_only_endpoint_finding(host, port),
+        );
+    }
     Ok(result)
 }
 
