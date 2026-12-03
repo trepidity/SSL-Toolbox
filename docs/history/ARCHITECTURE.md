@@ -1,3 +1,88 @@
+> History: superseded by docs/domains/ records on 2026-12-03. Not governing.
+
+## Section to record map
+
+Every `##`, `###` and `####` heading of this document, mapped to the record(s) that now govern it (source commit 067d558). Record IDs resolve through `docs/domains/README.md`. Relative links in the text below the map were repointed to this folder; the text is otherwise unchanged.
+
+| ARCHITECTURE.md heading | Record(s) |
+| --- | --- |
+| `# ssl-toolbox Architecture` and the Spec-first note | ARC-REQ-003 (records -> tests -> code); `docs/overview.md` |
+| 1. Core Concepts | `docs/overview.md` (narrative); ARC-SPEC-001 (crate roles, extension seam, vendored OpenSSL statement); ARC-ADR-006 |
+| 2. Workspace & Crate Boundaries | ARC-SPEC-001 |
+| 2.1 `ssl-toolbox` (CLI binary) | ARC-SPEC-002; WFL-ADR-001 |
+| 2.1a `ssl-toolbox-ops` (headless orchestration) | ARC-SPEC-003; ARC-ADR-011; ARC-REQ-007 |
+| 2.2 `ssl-toolbox-core` (library) | ARC-SPEC-004 |
+| 2.3 `ssl-toolbox-ca` (trait crate) | ARC-SPEC-005 |
+| 2.4 `ssl-toolbox-ca-sectigo` (Sectigo implementation) | ARC-SPEC-006 |
+| 2.5 Dependency rules | ARC-SPEC-007; ARC-ADR-011 |
+| 2.6 Feature gate matrix | ARC-SPEC-008; ARC-REQ-006; ARC-ADR-005 |
+| 2.7 Declared L0 test seams | ARC-SPEC-009; ARC-ADR-010 (Known seam gap) |
+| 3. Configuration Model | CSR-SPEC-001; CSR-SPEC-004; CSR-ADR-004 |
+| 3.1 File contracts | CSR-SPEC-002 (config.json, sectigo.json, .env); CSR-SPEC-003 and CSR-ADR-006 (vault); CSR-ADR-005 (vault passphrase); CSR-ADR-007 (half-set override); WFL-SPEC-002 (state.json) |
+| 3.2 `init` command | CSR-SPEC-005 |
+| 4. Key & CSR Generation | CSR-REQ-001 |
+| 4.1 Key generation | CSR-SPEC-006; CSR-ADR-001 |
+| 4.2 CSR generation | CSR-SPEC-007 |
+| 4.3 SAN schema | CSR-SPEC-008 |
+| 4.4 `.cnf` round-trip contract | CSR-SPEC-009 |
+| 4.5 Viewing and editing an existing `.cnf` | CSR-REQ-002; CSR-SPEC-010; CSR-ADR-003 |
+| Configuration file grammar (under 4.5) | CSR-SPEC-011 |
+| 5. PFX / PKCS12 | PFX-REQ-001 |
+| 5.1 Profiles | PFX-SPEC-001 |
+| 5.2 Input handling | PFX-SPEC-002 |
+| 5.3 Modern ↔ legacy conversion | PFX-SPEC-003 |
+| 5.4 Viewer output contract | PFX-SPEC-004 |
+| 6. TLS Verification | EPV-REQ-101 (overlaps with EPV-SPEC-001 and EPV-SPEC-002 are cited there) |
+| 6.1 Probe contracts | EPV-SPEC-101; ARC-REQ-010 |
+| 6.2 Report fields | EPV-SPEC-102 (with EPV-SPEC-001 for assessment fields) |
+| 6.3 Full-scan model | EPV-SPEC-103 |
+| 6.4 SMTP STARTTLS | EPV-SPEC-104 |
+| 6.5 SQL Server | EPV-SPEC-105 |
+| 6.6 `--no-verify` semantics | EPV-SPEC-106 |
+| 7. Format Tools | FMT-SPEC-001; FMT-SPEC-002 |
+| 7.1 Convert matrix | FMT-SPEC-001 |
+| 7.2 Auto-detect algorithm | FMT-SPEC-002 |
+| 8. CA Plugin Trait | CA-REQ-001; CA-SPEC-001 |
+| 8.1 Contract | CA-SPEC-001 |
+| 8.2 Shared types | CA-SPEC-002 |
+| 8.3 Adding a new plugin | CA-SPEC-003 |
+| 9. Sectigo Integration | CA-REQ-001 |
+| 9.1 Authentication | CA-SPEC-004; CA-ADR-003 |
+| 9.2 Configuration sources | CA-SPEC-005 |
+| 9.3 Endpoints | CA-SPEC-006 |
+| 9.4 Collection format mapping | CA-SPEC-007; CA-ADR-001 |
+| 9.5 Term selection | CA-SPEC-008 |
+| 9.6 CSR formatting | CA-SPEC-009 |
+| 9.7 Error surface and retries | CA-SPEC-010 |
+| 9.8 Search and pagination | CA-REQ-002; CA-SPEC-011; CA-SPEC-012; CA-ADR-004; ARC-REQ-010 |
+| 10. Workflow Memory & Persistent State | WFL-REQ-001; WFL-ADR-001 (Removed in 2.1 note) |
+| 10.1 Palette model | WFL-SPEC-001 |
+| 10.2 Persistent state | WFL-SPEC-002 |
+| 10.3 Active profile | WFL-SPEC-003 |
+| 10.3a Submitted CA requests | WFL-REQ-002; WFL-SPEC-004; WFL-ADR-002; WFL-ADR-003 |
+| 10.4 Recent jobs | WFL-SPEC-005 |
+| 10.5 Workspace scanning | WFL-SPEC-006 |
+| 10.6 Front-end parity | ARC-REQ-007 |
+| 11. Threat Model | ARC-REQ-009 |
+| 11.1 What ssl-toolbox protects against | ARC-REQ-009 (Business Requirements) |
+| 11.2 What ssl-toolbox does NOT protect against | ARC-REQ-009 (Scope, Excluded); CSR-ADR-005 (vault passphrase, unlock lifetime) |
+| 11.3 Secret handling rules | ARC-REQ-008 (rules 1-7 are FR-1..FR-7) |
+| 11.4 Vendored OpenSSL trust boundary | ARC-ADR-006; ARC-ADR-007; EPV-ADR-104 |
+| 12. Design Principles | Principle 1: ARC-ADR-004; 2: ARC-ADR-005; 3: ARC-REQ-008; 4: ARC-ADR-006; 5: ARC-ADR-008; 6: ARC-REQ-007; 7: CSR-SPEC-001; 8: ARC-REQ-003; 9: ARC-SPEC-007; 10: ARC-REQ-010 |
+| 13. Known Tradeoffs | ARC-REQ-003 (FR-6: update the tradeoff record in the same PR); one decision per tradeoff below |
+| Releases ship the CLI only | ARC-ADR-009; the FIPS paragraph under this heading: ARC-ADR-007 |
+| AES-CBC (not GCM) for encrypted keys | CSR-ADR-002 |
+| Cipher scan is "locally testable" only | EPV-ADR-101 (cf. EPV-ADR-006) |
+| `--legacy` PFX uses deprecated crypto | PFX-ADR-001 |
+| SMTP STARTTLS has no version probing or cipher scan | EPV-ADR-102 |
+| SQL Server has no version probing or cipher scan | EPV-ADR-103 |
+| No certificate chain re-ordering at build time | PFX-ADR-002 |
+| Chain validation still uses the system trust store | EPV-ADR-104 |
+| `term_days` on Sectigo submission defaults to the longest available | CA-ADR-002 |
+| See Also | `docs/README.md` (map of documents); links only, nothing governing |
+
+---
+
 # ssl-toolbox Architecture
 
 Authoritative reference for the design, cryptographic contracts, and operational boundaries of the ssl-toolbox workspace.
@@ -29,7 +114,7 @@ All cryptography runs against a **vendored OpenSSL 0.10** (the `openssl` crate w
 
 ## 2. Workspace & Crate Boundaries
 
-The workspace is defined in [`Cargo.toml`](Cargo.toml) under `[workspace]`. All six member crates share one `version` and `edition = "2024"` via `[workspace.package]`. Shared dependencies are declared once in `[workspace.dependencies]`.
+The workspace is defined in [`Cargo.toml`](../../Cargo.toml) under `[workspace]`. All six member crates share one `version` and `edition = "2024"` via `[workspace.package]`. Shared dependencies are declared once in `[workspace.dependencies]`.
 
 ### 2.1 `ssl-toolbox` (CLI binary)
 
@@ -859,7 +944,7 @@ When `options.term_days` is `None`, the plugin picks `*profile.terms.iter().max(
 
 ## See Also
 
-- [README.md](README.md) — user-facing overview and quick start
-- [CONTRIBUTING.md](CONTRIBUTING.md) — TDD workflow, PR requirements, CI gates
-- [CHANGELOG.md](CHANGELOG.md) — release history
-- [docs/USER_MANUAL.md](docs/USER_MANUAL.md) — detailed per-command usage
+- [README.md](../../README.md) — user-facing overview and quick start
+- [CONTRIBUTING.md](../../CONTRIBUTING.md) — TDD workflow, PR requirements, CI gates
+- [CHANGELOG.md](../../CHANGELOG.md) — release history
+- [docs/USER_MANUAL.md](../guides/USER_MANUAL.md) — detailed per-command usage

@@ -7,11 +7,11 @@ Cross-platform SSL/TLS certificate toolkit: Rust CLI and Tauri GUI over a shared
 
 ## Standing constraints
 
-- Direct commits to `main` are not permitted; changes land by PR with a CHANGELOG entry — Legacy, governing until migrated: CONTRIBUTING.md (listed in docs/README.md).
+- Direct commits to `main` are not permitted; changes land by PR with an issue reference and a CHANGELOG entry — ARC-REQ-001.
 
 ## Verification
 
-Mode: hybrid (automated TDD + owner UAT). Source: CONTRIBUTING.md (legacy, governing until migrated) — red/green TDD and CI gates.
+Mode: hybrid (automated TDD + owner UAT). Source: declared in this file; red/green TDD and CI gates per ARC-REQ-004 and ARC-REQ-006 — ARC-ADR-001.
 
 ## Commands
 

@@ -1,3 +1,5 @@
+> History: superseded by ARC-REQ-001, ARC-REQ-002, ARC-REQ-003, ARC-REQ-004, ARC-REQ-005, ARC-REQ-006, ARC-SPEC-010, ARC-ADR-002 and ARC-ADR-003 on 2026-12-03. Not governing.
+
 # Adopting the Hive Documentation Methodology for ssl-toolbox
 
 **Date:** 2026-04-17
@@ -245,3 +247,21 @@ The four files have no content dependencies on each other beyond filename refere
 - `README.md` retains all current user-facing content; inline Architecture replaced with a pointer; Documentation Flow and See Also sections added
 - All four files cross-reference correctly (links resolve)
 - Repository still builds: `cargo check --workspace` and `cargo check -p ssl-toolbox --no-default-features` both pass
+
+---
+
+## Records
+
+Governing rules and decisions of this design (migrated by ARC-PLAN-001, 2026-12-03; the design is otherwise unchanged):
+
+| Design content | Record(s) |
+| --- | --- |
+| The Workflow Rule (spec -> tests -> code, spec authoritative, same-PR spec update) and the Aphorism | ARC-REQ-003 |
+| Every PR references an issue and adds a CHANGELOG entry; no direct commits to main; review comments resolved | ARC-REQ-001, ARC-REQ-002 |
+| CI Gates (four gates, feature-flag rule) | ARC-REQ-006 |
+| Red / Green / Refactor; exact assertions; local pre-push hook (section 2) | ARC-REQ-004, ARC-REQ-005, ARC-REQ-011 |
+| CHANGELOG format and types (section 2.4, 3 Format) | ARC-SPEC-010 |
+| CHANGELOG seeding strategy (section 3) | ARC-ADR-003 |
+| Full adoption of the hive methodology (Option A) | ARC-ADR-002 |
+| ARCHITECTURE.md section outline (section 1) | Superseded by the real ARCHITECTURE.md; see its section to record map in docs/history/ARCHITECTURE.md |
+| Deliverables, Execution Order, Success Criteria, README update (sections 4, Execution Order, Success Criteria) | One-time adoption task, completed 2026-04-17; no ongoing rule. Their ongoing parts are ARC-REQ-001, ARC-REQ-003 and ARC-ADR-002 |

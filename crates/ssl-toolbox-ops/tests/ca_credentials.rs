@@ -1,4 +1,4 @@
-//! Credential resolution, driven through the ops executor seam (ARCHITECTURE.md §2.7).
+//! Credential resolution, driven through the ops executor seam (ARC-SPEC-009).
 //!
 //! The behaviors here are the ones that decide whether a CA call authenticates
 //! as the right identity, as nobody, or leaks a secret on the way. Each is
@@ -226,7 +226,7 @@ fn unlocking_restores_the_stored_identity_and_a_wrong_passphrase_does_not() {
 
 #[test]
 fn no_credential_ever_lands_in_a_configuration_file() {
-    // ARCHITECTURE.md §11.3 rule 2. The settings screen writes endpoint values
+    // ARC-REQ-008 FR-2. The settings screen writes endpoint values
     // and credentials through one code path each; this is the test that catches
     // somebody merging them into a single "save everything" JSON write.
     let _guard = environment_guard();

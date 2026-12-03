@@ -9,6 +9,7 @@ Prefix `EPV`. TLS endpoint verification (HTTPS, LDAPS, SMTP, SQL Server): probes
 | [EPV-REQ-001](requirements/req-001-weak-crypto-detection.md) | Detect weak protocols, cipher suites and certificate crypto on verified endpoints | proposed | Findings for TLS 1.0/1.1, weak/CBC/non-PFS suites, weak keys and signatures |
 | [EPV-REQ-002](requirements/req-002-rsa-ec-exposure-and-pq-readiness.md) | Report RSA and elliptic-curve exposure and post-quantum readiness of verified endpoints | proposed | Key exchange and authentication PQ status, PQ-safe verdict |
 | [EPV-REQ-003](requirements/req-003-endpoint-risk-verdict.md) | Identify whether a verified endpoint is at risk | proposed | At risk / Interim / Not at risk verdict; `--fail-on` |
+| [EPV-REQ-101](requirements/req-101-verify-tls-endpoints.md) | Verify TLS endpoints over HTTPS, LDAPS, SMTP STARTTLS and SQL Server | proposed | verify-https/ldaps/smtp/sql-server report cipher, chain and certificate validation |
 
 ## Decisions
 
@@ -33,6 +34,10 @@ Prefix `EPV`. TLS endpoint verification (HTTPS, LDAPS, SMTP, SQL Server): probes
 | [EPV-ADR-017](decisions/adr-017-cli-assessment-rendering.md) | CLI assessment rendering details | proposed | PQ box header, colours, labels |
 | [EPV-ADR-018](decisions/adr-018-auth-detail-curve.md) | Authentication detail names the EC curve | proposed | `EC P-256` not `EC 256` |
 | [EPV-ADR-019](decisions/adr-019-gui-assessment-layout.md) | GUI assessment layout and tones | proposed | Banner first; CLI wording verbatim |
+| [EPV-ADR-101](decisions/adr-101-cipher-scan-locally-testable-only.md) | The cipher scan covers only locally testable suites | proposed | --full-scan probes ciphers the vendored OpenSSL can load, not everything a server might offer |
+| [EPV-ADR-102](decisions/adr-102-smtp-no-version-probe-or-scan.md) | SMTP STARTTLS has no version probing or cipher scan | proposed | Each extra handshake costs a full EHLO->STARTTLS preamble and a new connection |
+| [EPV-ADR-103](decisions/adr-103-sql-server-no-version-probe-or-scan.md) | SQL Server has no version probing or cipher scan | proposed | Each probe needs a fresh connection and TDS negotiation; the check stops before LOGIN7 |
+| [EPV-ADR-104](decisions/adr-104-chain-validation-system-trust-store.md) | Chain validation uses the host system trust store | proposed | validate_chain uses X509StoreBuilder::set_default_paths even though OpenSSL is vendored |
 
 ## Specifications
 
@@ -40,6 +45,12 @@ Prefix `EPV`. TLS endpoint verification (HTTPS, LDAPS, SMTP, SQL Server): probes
 | --- | --- | --- | --- |
 | [EPV-SPEC-001](specs/spec-001-crypto-assessment.md) | Endpoint crypto assessment: weak crypto, RSA/EC exposure and PQ readiness | proposed | Types, classification table, probes, audit, CLI and GUI contract |
 | [EPV-SPEC-002](specs/spec-002-endpoint-risk-verdict.md) | Endpoint risk verdict, NSA-tiered RSA/EC findings and CLI PQ checks | proposed | Verdict, tiering, default PQ probes, `--fail-on` |
+| [EPV-SPEC-101](specs/spec-101-probe-contracts.md) | Probe contracts per protocol | proposed | Default ports, transports, upgrades and the 10 s connect/read/write timeouts |
+| [EPV-SPEC-102](specs/spec-102-tls-check-report-fields.md) | TLS check report fields and certificate validation | proposed | TlsCheckResult fields and the three CertValidation checks (hostname, expiry, chain) |
+| [EPV-SPEC-103](specs/spec-103-full-scan-model.md) | Full-scan model | proposed | Protocol-pinned handshakes per locally testable cipher suite; untested when the protocol is rejected |
+| [EPV-SPEC-104](specs/spec-104-smtp-starttls-probe.md) | SMTP STARTTLS probe | proposed | connect_and_check_smtp: greeting, EHLO, STARTTLS, TLS upgrade; no version probing or scan |
+| [EPV-SPEC-105](specs/spec-105-sql-server-probe.md) | SQL Server probe | proposed | connect_and_check_sql_server: TDS 8.0 direct TLS then TDS 7.x PRELOGIN; never sends LOGIN7 |
+| [EPV-SPEC-106](specs/spec-106-no-verify-semantics.md) | `--no-verify` semantics | proposed | --no-verify disables chain validation only; validation field is None |
 
 ## Plans
 

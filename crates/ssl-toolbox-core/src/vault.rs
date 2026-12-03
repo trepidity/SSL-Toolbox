@@ -18,14 +18,14 @@
 //!   than silently honored on the next open.
 //!
 //! Both primitives come from the OpenSSL already vendored for certificate work
-//! (ARCHITECTURE.md §11.4) — no second crypto stack enters the build.
+//! (ARC-ADR-006) — no second crypto stack enters the build.
 //!
 //! ## What this does and does not buy
 //!
 //! It protects the credential at rest: a backup, a synced home directory, or a
 //! stolen disk yields ciphertext. It does **not** protect against a compromised
 //! host — anything that can read the process while it holds the derived key can
-//! read the plaintext (ARCHITECTURE.md §11.2). The passphrase is the only
+//! read the plaintext (ARC-REQ-009). The passphrase is the only
 //! custodian; there is no recovery path if it is lost.
 
 use anyhow::{Context, Result, anyhow};

@@ -1,4 +1,4 @@
-//! CLI-seam tests for CA credential handling (ARCHITECTURE.md §2.7).
+//! CLI-seam tests for CA credential handling (ARC-SPEC-009).
 //!
 //! These drive the built binary rather than parsing arguments in-process,
 //! because the behavior at issue is what the operator actually sees: which

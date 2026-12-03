@@ -1,3 +1,5 @@
+> History: superseded by WFL-SPEC-002, WFL-SPEC-005 and WFL-SPEC-006 on 2026-12-03. Not governing.
+
 # Interactive Workflow Hardening Execution Board
 
 **Date:** 2026-04-15  

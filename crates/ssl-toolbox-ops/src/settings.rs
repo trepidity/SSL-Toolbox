@@ -89,7 +89,7 @@ pub fn append_validation_log_entry(entry: &ValidationAuditEntry) -> anyhow::Resu
 /// User scope only — unlike `config.json`, there is no project-level override.
 /// A vault checked into a repository or dropped in a shared working directory
 /// is a credential-sharing accident waiting to happen, so the file has exactly
-/// one home per user (ARCHITECTURE.md §3.1).
+/// one home per user (CSR-SPEC-003, CSR-ADR-006).
 pub fn credentials_vault_path() -> Option<PathBuf> {
     home_dir().map(|home| home.join(".ssl-toolbox").join("credentials.vault"))
 }

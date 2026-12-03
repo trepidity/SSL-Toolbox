@@ -3,7 +3,7 @@
 //! Every command here is a thin adapter: deserialize, call
 //! `ssl_toolbox_ops::run`, serialize. No orchestration, no crypto, no policy —
 //! all of that lives in `ssl-toolbox-ops` so the GUI and the CLI cannot drift
-//! (ARCHITECTURE.md §10.6).
+//! (ARC-REQ-007).
 //!
 //! ## Secret handling
 //!

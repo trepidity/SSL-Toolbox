@@ -18,7 +18,7 @@ Jared, 2026-12-03: "Complete the document migration too for ssl-toolkit"
 1. ARCHITECTURE.md, CONTRIBUTING.md's rules and docs/superpowers/* are migrated per ARC-PLAN-001; docs/README.md has no Legacy row entries; check-records prints 0 failures; nothing governing was dropped (section → record map in docs/history/ARCHITECTURE.md).
 
 ## Members
-- ARC-PLAN-001 — migration of ARCHITECTURE.md, CONTRIBUTING.md rules, docs/superpowers/*, USER_MANUAL.md move — open
+- ARC-PLAN-001 — migration of ARCHITECTURE.md, CONTRIBUTING.md rules, docs/superpowers/*, USER_MANUAL.md move — coded (06b2f03)
 
 ## Closure
 None.
