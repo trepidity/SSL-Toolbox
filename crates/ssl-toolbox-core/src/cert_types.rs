@@ -14,6 +14,11 @@ pub struct CertDetails {
     /// OID, or `Unknown`. Empty when read from data that predates the field.
     #[serde(default)]
     pub public_key_algorithm: String,
+    /// Curve of an EC key: `P-256`, `P-384`, `P-521` for the NIST curves, else
+    /// OpenSSL's short name (for example `brainpoolP384r1`). `None` for every
+    /// other key type and for data that predates the field (EPV-SPEC-002).
+    #[serde(default)]
+    pub public_key_curve: Option<String>,
     pub serial_number: String,
     pub sha1_fingerprint: String,
     pub sha256_fingerprint: String,
@@ -228,8 +233,8 @@ pub struct TlsCheckResult {
     /// reports no group (for example static RSA key exchange).
     #[serde(default)]
     pub key_exchange_group: Option<String>,
-    /// Per-group ML-KEM probes. Populated only by an HTTPS/LDAPS full scan when
-    /// the server supports TLS 1.3; empty otherwise.
+    /// Per-group ML-KEM probes. Populated by HTTPS/LDAPS when the server
+    /// supports TLS 1.3 (EPV-ADR-010); empty otherwise.
     #[serde(default)]
     pub pq_group_probes: Vec<KeyExchangeGroupProbe>,
     /// Weak-crypto, RSA/EC exposure and PQ-readiness assessment, computed in core.
@@ -283,11 +288,38 @@ pub struct PqReadiness {
     pub pq_safe: bool,
 }
 
+/// How exposed an endpoint is. Ordered: `AtRisk` > `Interim` > `NotAtRisk`.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+pub enum RiskLevel {
+    #[default]
+    NotAtRisk,
+    Interim,
+    AtRisk,
+}
+
+/// The risk verdict (EPV-SPEC-002): `AtRisk` if any finding is Critical, else
+/// `Interim` if any is Warning, else `NotAtRisk`. The default exists only to
+/// deserialize data that predates the field.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EndpointRisk {
+    pub level: RiskLevel,
+    /// True only for `RiskLevel::AtRisk`.
+    pub at_risk: bool,
+    /// `"<CODE> <subject>"` for each finding of the deciding severity, in
+    /// finding order; empty for `NotAtRisk`.
+    pub reasons: Vec<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CryptoAssessment {
     /// Sorted by severity (descending), then category, then insertion order.
     pub findings: Vec<SecurityFinding>,
     pub pq: PqReadiness,
+    /// Always computed by `assess`.
+    #[serde(default)]
+    pub risk: EndpointRisk,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -399,6 +431,11 @@ mod tests {
             CryptoAssessment {
                 findings: Vec::new(),
                 pq: PqReadiness::default(),
+                risk: EndpointRisk {
+                    level: RiskLevel::NotAtRisk,
+                    at_risk: false,
+                    reasons: Vec::new(),
+                },
             }
         );
     }
@@ -421,6 +458,38 @@ mod tests {
         assert!(result.pq_group_probes.is_empty());
         assert_eq!(result.assessment, CryptoAssessment::default());
         assert_eq!(result.cert_chain[0].public_key_algorithm, "");
+        assert_eq!(result.cert_chain[0].public_key_curve, None);
+        assert_eq!(result.assessment.risk, EndpointRisk::default());
+    }
+
+    #[test]
+    fn risk_level_orders_at_risk_above_interim_above_not_at_risk() {
+        assert!(RiskLevel::AtRisk > RiskLevel::Interim);
+        assert!(RiskLevel::Interim > RiskLevel::NotAtRisk);
+    }
+
+    #[test]
+    fn risk_level_serializes_as_variant_name_and_defaults_to_not_at_risk() {
+        assert_eq!(
+            serde_json::to_string(&RiskLevel::NotAtRisk).unwrap(),
+            "\"NotAtRisk\""
+        );
+        assert_eq!(
+            serde_json::to_string(&RiskLevel::Interim).unwrap(),
+            "\"Interim\""
+        );
+        assert_eq!(
+            serde_json::to_string(&RiskLevel::AtRisk).unwrap(),
+            "\"AtRisk\""
+        );
+        assert_eq!(
+            EndpointRisk::default(),
+            EndpointRisk {
+                level: RiskLevel::NotAtRisk,
+                at_risk: false,
+                reasons: Vec::new(),
+            }
+        );
     }
 
     #[test]
@@ -439,6 +508,11 @@ mod tests {
                 authentication: PqStatus::Vulnerable,
                 authentication_detail: "a".to_string(),
                 pq_safe: false,
+            },
+            risk: EndpointRisk {
+                level: RiskLevel::Interim,
+                at_risk: false,
+                reasons: vec!["NO_TLS13 TLS 1.3".to_string()],
             },
         };
         let json = serde_json::to_value(&assessment).unwrap();

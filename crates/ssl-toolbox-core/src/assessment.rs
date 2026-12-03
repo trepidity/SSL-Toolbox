@@ -1,13 +1,14 @@
-//! Weak-crypto, RSA/EC exposure and post-quantum readiness assessment
-//! (EPV-SPEC-001, EPV-ADR-005).
+//! Weak-crypto, RSA/EC exposure, post-quantum readiness and endpoint risk
+//! verdict (EPV-SPEC-001, EPV-SPEC-002, EPV-ADR-005).
 //!
 //! `assess` is pure: it reads the raw facts already on a [`TlsCheckResult`] and
 //! returns a [`CryptoAssessment`]. Network code sets the facts; nothing here does
 //! I/O.
 
 use crate::{
-    CertDetails, CipherInfo, CryptoAssessment, FindingCategory, FindingSeverity,
-    KeyExchangeGroupProbe, PqReadiness, PqStatus, SecurityFinding, TlsCheckResult,
+    CertDetails, CertValidation, CipherInfo, CryptoAssessment, EndpointRisk, FindingCategory,
+    FindingSeverity, KeyExchangeGroupProbe, PqReadiness, PqStatus, RiskLevel, SecurityFinding,
+    TlsCheckResult,
 };
 use std::cmp::Reverse;
 
@@ -19,7 +20,8 @@ const LABEL_TLS13: &str = "TLS 1.3";
 ///
 /// Findings are sorted by severity (descending), then category, then insertion
 /// order. Reads `cipher`, `version_support`, `cipher_scan`, `cert_chain`,
-/// `key_exchange_group` and `pq_group_probes`; ignores any existing `assessment`.
+/// `key_exchange_group`, `pq_group_probes` and `validation`; ignores any existing
+/// `assessment`. The returned `risk` is the verdict over the findings.
 pub fn assess(result: &TlsCheckResult) -> CryptoAssessment {
     let mut findings = Vec::new();
 
@@ -30,6 +32,7 @@ pub fn assess(result: &TlsCheckResult) -> CryptoAssessment {
     key_exchange_findings(result, key_exchange, &mut findings);
 
     certificate_findings(&result.cert_chain, &mut findings);
+    validation_findings(result.validation.as_ref(), &mut findings);
     let (authentication, authentication_detail) = authentication_status(&result.cert_chain);
 
     // Stable sort: ties keep insertion order.
@@ -37,6 +40,8 @@ pub fn assess(result: &TlsCheckResult) -> CryptoAssessment {
 
     let pq_safe = matches!(key_exchange, PqStatus::Hybrid | PqStatus::PostQuantum)
         && authentication == PqStatus::PostQuantum;
+
+    let risk = endpoint_risk(&findings);
 
     CryptoAssessment {
         findings,
@@ -47,16 +52,48 @@ pub fn assess(result: &TlsCheckResult) -> CryptoAssessment {
             authentication_detail,
             pq_safe,
         },
+        risk,
     }
 }
 
-/// Add a finding computed outside `assess` and restore the sort order; it lands
-/// after existing findings of the same severity and category.
+/// The verdict over sorted findings (EPV-SPEC-002): `AtRisk` if any is Critical,
+/// else `Interim` if any is Warning, else `NotAtRisk`. Reasons are
+/// `"<CODE> <subject>"` for each finding of the deciding severity.
+fn endpoint_risk(findings: &[SecurityFinding]) -> EndpointRisk {
+    let (level, deciding) = if findings
+        .iter()
+        .any(|f| f.severity == FindingSeverity::Critical)
+    {
+        (RiskLevel::AtRisk, Some(FindingSeverity::Critical))
+    } else if findings
+        .iter()
+        .any(|f| f.severity == FindingSeverity::Warning)
+    {
+        (RiskLevel::Interim, Some(FindingSeverity::Warning))
+    } else {
+        (RiskLevel::NotAtRisk, None)
+    };
+    let reasons = findings
+        .iter()
+        .filter(|f| Some(f.severity) == deciding)
+        .map(|f| format!("{} {}", f.code, f.subject))
+        .collect();
+    EndpointRisk {
+        level,
+        at_risk: level == RiskLevel::AtRisk,
+        reasons,
+    }
+}
+
+/// Add a finding computed outside `assess`, restore the sort order (it lands
+/// after existing findings of the same severity and category) and recompute the
+/// verdict.
 pub(crate) fn add_finding(assessment: &mut CryptoAssessment, added: SecurityFinding) {
     assessment.findings.push(added);
     assessment
         .findings
         .sort_by_key(|finding| (Reverse(finding.severity), finding.category));
+    assessment.risk = endpoint_risk(&assessment.findings);
 }
 
 /// EPV-ADR-008: the default handshake failed but the legacy probe profile worked.
@@ -422,6 +459,31 @@ fn key_exchange_status(result: &TlsCheckResult) -> (PqStatus, String) {
     (status, detail)
 }
 
+/// EPV-ADR-002: classical groups the NSA advisory keeps as the interim tier
+/// (P-384, P-521, FFDH 3072 and above). Case-insensitive; `P-384`/`P-521` are
+/// accepted as aliases of the OpenSSL names.
+fn is_interim_group(group: &str) -> bool {
+    [
+        "secp384r1",
+        "secp521r1",
+        "p-384",
+        "p-521",
+        "ffdhe3072",
+        "ffdhe4096",
+        "ffdhe6144",
+        "ffdhe8192",
+    ]
+    .iter()
+    .any(|interim| group.eq_ignore_ascii_case(interim))
+}
+
+/// Groups at the CNSA 2.0 grade: ML-KEM-1024, alone or as the P-384 hybrid.
+fn is_cnsa_grade_group(group: &str) -> bool {
+    ["SecP384r1MLKEM1024", "MLKEM1024"]
+        .iter()
+        .any(|cnsa| group.eq_ignore_ascii_case(cnsa))
+}
+
 fn key_exchange_findings(
     result: &TlsCheckResult,
     status: PqStatus,
@@ -435,13 +497,29 @@ fn key_exchange_findings(
                     .key_exchange_kind()
                     .to_string(),
             };
-            findings.push(finding(
-                "CLASSICAL_KEY_EXCHANGE",
-                FindingSeverity::Critical,
-                FindingCategory::KeyExchange,
-                subject,
-                "Key exchange relies on classical RSA/elliptic-curve/finite-field cryptography and is not post-quantum safe.",
-            ));
+            // Only a named group can be interim; a groupless TLS <= 1.2 suite
+            // (ECDHE, DHE, static RSA) has no known size and stays Critical.
+            let interim = result
+                .key_exchange_group
+                .as_deref()
+                .is_some_and(is_interim_group);
+            if interim {
+                findings.push(finding(
+                    "INTERIM_KEY_EXCHANGE",
+                    FindingSeverity::Warning,
+                    FindingCategory::KeyExchange,
+                    subject,
+                    "Key exchange relies on an interim-tier elliptic-curve or finite-field group (P-384, P-521 or FFDH 3072+) and is not post-quantum safe; migrate to ML-KEM.",
+                ));
+            } else {
+                findings.push(finding(
+                    "CLASSICAL_KEY_EXCHANGE",
+                    FindingSeverity::Critical,
+                    FindingCategory::KeyExchange,
+                    subject,
+                    "Key exchange relies on classical RSA/elliptic-curve/finite-field cryptography and is not post-quantum safe.",
+                ));
+            }
         }
         PqStatus::Hybrid | PqStatus::PostQuantum => {
             let mut groups: Vec<&str> = Vec::new();
@@ -455,12 +533,17 @@ fn key_exchange_findings(
                     groups.push(group);
                 }
             }
+            let message = if groups.iter().any(|group| is_cnsa_grade_group(group)) {
+                "Key exchange uses a post-quantum ML-KEM group (CNSA 2.0 grade)."
+            } else {
+                "Key exchange uses a post-quantum ML-KEM group."
+            };
             findings.push(finding(
                 "PQ_KEY_EXCHANGE",
                 FindingSeverity::Info,
                 FindingCategory::KeyExchange,
                 groups.join(", "),
-                "Key exchange uses a post-quantum ML-KEM group.",
+                message,
             ));
         }
         PqStatus::Unknown => findings.push(finding(
@@ -561,11 +644,90 @@ fn certificate_findings(chain: &[CertDetails], findings: &mut Vec<SecurityFindin
                 ),
             );
         }
-        if is_classical_key(algorithm) {
-            add(
-                "RSA_EC_CERTIFICATE_KEY",
-                format!("Certificate key is {algorithm}, which is not post-quantum safe."),
-            );
+        if let Some((code, severity, message)) = classical_key_finding(cert) {
+            findings.push(finding(
+                code,
+                severity,
+                FindingCategory::Certificate,
+                &subject,
+                message,
+            ));
+        }
+    }
+}
+
+/// EPV-ADR-002 tiering of a classical certificate key. RSA/RSA-PSS at 2048 bits
+/// and above and EC P-384/P-521 are the interim tier (Warning); every other
+/// classical key (DSA, EdDSA, other curves, RSA under 2048) is Critical.
+fn classical_key_finding(cert: &CertDetails) -> Option<(&'static str, FindingSeverity, String)> {
+    let algorithm = cert.public_key_algorithm.as_str();
+    if !is_classical_key(algorithm) {
+        return None;
+    }
+    let curve = cert.public_key_curve.as_deref();
+    let interim = if is_rsa(algorithm) {
+        cert.public_key_bits >= 2048
+    } else {
+        algorithm == "EC" && matches!(curve, Some("P-384" | "P-521"))
+    };
+    if !interim {
+        let label = if algorithm == "EC" {
+            match curve {
+                Some(curve) => format!("EC {curve}"),
+                None => "EC".to_string(),
+            }
+        } else {
+            algorithm.to_string()
+        };
+        let message = if algorithm == "EC" {
+            format!(
+                "Certificate key is {label}, which is not post-quantum safe and outside the interim tier (P-384, P-521)."
+            )
+        } else {
+            format!("Certificate key is {label}, which is not post-quantum safe.")
+        };
+        return Some(("RSA_EC_CERTIFICATE_KEY", FindingSeverity::Critical, message));
+    }
+    let message = if is_rsa(algorithm) {
+        if cert.public_key_bits < 3072 {
+            format!(
+                "Certificate key is {algorithm} {}, the legacy minimum; RSA-3072 or P-384 is the interim floor. Not post-quantum safe; plan migration to ML-DSA.",
+                cert.public_key_bits
+            )
+        } else {
+            format!(
+                "Certificate key is {algorithm} {}, an interim stopgap that is not post-quantum safe; plan migration to ML-DSA.",
+                cert.public_key_bits
+            )
+        }
+    } else {
+        format!(
+            "Certificate key is EC {}, an interim stopgap that is not post-quantum safe; plan migration to ML-DSA.",
+            curve.unwrap_or_default()
+        )
+    };
+    Some(("INTERIM_CERTIFICATE_KEY", FindingSeverity::Warning, message))
+}
+
+/// EPV-ADR-012: each failed validation check is a Critical finding whose message
+/// is the check's own. Checks that did not run produce nothing.
+fn validation_findings(validation: Option<&CertValidation>, findings: &mut Vec<SecurityFinding>) {
+    let Some(validation) = validation else {
+        return;
+    };
+    for (subject, check) in [
+        ("hostname", &validation.hostname_match),
+        ("expiry", &validation.expiry_check),
+        ("chain", &validation.chain_valid),
+    ] {
+        if let Some(check) = check.as_ref().filter(|check| !check.passed) {
+            findings.push(finding(
+                "CERTIFICATE_INVALID",
+                FindingSeverity::Critical,
+                FindingCategory::Certificate,
+                subject,
+                check.message.clone(),
+            ));
         }
     }
 }
@@ -654,8 +816,8 @@ fn authentication_status(chain: &[CertDetails]) -> (PqStatus, String) {
 mod tests {
     use super::*;
     use crate::{
-        CertDetails, CipherInfo, FindingCategory, FindingSeverity, KeyExchangeGroupProbe, PqStatus,
-        TlsVersionProbeResult,
+        CertDetails, CertValidation, CipherInfo, FindingCategory, FindingSeverity,
+        KeyExchangeGroupProbe, PqStatus, RiskLevel, TlsVersionProbeResult, ValidationResult,
     };
     use FindingCategory::{Certificate, Cipher, KeyExchange, Protocol};
     use FindingSeverity::{Critical, Info, Warning};
@@ -678,9 +840,17 @@ mod tests {
             signature_algorithm: signature.to_string(),
             public_key_bits: bits,
             public_key_algorithm: algorithm.to_string(),
+            public_key_curve: None,
             serial_number: String::new(),
             sha1_fingerprint: String::new(),
             sha256_fingerprint: String::new(),
+        }
+    }
+
+    fn ec_cert(common_name: &str, bits: u32, curve: Option<&str>) -> CertDetails {
+        CertDetails {
+            public_key_curve: curve.map(str::to_string),
+            ..cert(common_name, "CA", "ecdsa-with-SHA384", "EC", bits)
         }
     }
 
@@ -1086,15 +1256,10 @@ mod tests {
             ),
             cert("Root CA", "Root CA", "sha1WithRSAEncryption", "RSA", 4096),
         ];
+        // EPV-ADR-002: RSA >= 2048 is the interim tier (Warning), not Critical.
         assert_eq!(
             summary(&assess(&result)),
             vec![
-                (
-                    "RSA_EC_CERTIFICATE_KEY",
-                    Critical,
-                    Certificate,
-                    "leaf leaf.example.com"
-                ),
                 (
                     "WEAK_SIGNATURE",
                     Critical,
@@ -1102,14 +1267,20 @@ mod tests {
                     "intermediate 1 Issuing CA"
                 ),
                 (
-                    "RSA_EC_CERTIFICATE_KEY",
-                    Critical,
+                    "INTERIM_CERTIFICATE_KEY",
+                    Warning,
+                    Certificate,
+                    "leaf leaf.example.com"
+                ),
+                (
+                    "INTERIM_CERTIFICATE_KEY",
+                    Warning,
                     Certificate,
                     "intermediate 1 Issuing CA"
                 ),
                 (
-                    "RSA_EC_CERTIFICATE_KEY",
-                    Critical,
+                    "INTERIM_CERTIFICATE_KEY",
+                    Warning,
                     Certificate,
                     "root Root CA"
                 ),
@@ -1135,9 +1306,10 @@ mod tests {
                 .collect();
             assert_eq!(
                 codes,
+                // EPV-ADR-002: RSA-2048 is INTERIM_CERTIFICATE_KEY (Warning).
                 vec![
                     "WEAK_SIGNATURE",
-                    "RSA_EC_CERTIFICATE_KEY",
+                    "INTERIM_CERTIFICATE_KEY",
                     "PQ_KEY_EXCHANGE"
                 ],
                 "signature {signature}"
@@ -1150,7 +1322,7 @@ mod tests {
         let mut result = modern_result();
         result.cert_chain = vec![
             cert("ec192", "CA", "ecdsa-with-SHA256", "EC", 192),
-            cert("ec256", "CA", "ecdsa-with-SHA256", "EC", 256),
+            ec_cert("ec256", 256, Some("P-256")),
             cert("dsa", "CA", "dsa_with_SHA256", "DSA", 2048),
             cert("ed", "CA", "ED25519", "Ed25519", 253),
             cert("pss1024", "CA", "RSASSA-PSS", "RSA-PSS", 1024),
@@ -1406,13 +1578,16 @@ mod tests {
     fn rsa_and_ec_chain_is_vulnerable_not_pq_safe() {
         let mut result = modern_result();
         result.cert_chain = vec![
-            cert(
-                "leaf.example.com",
-                "Issuing CA",
-                "ecdsa-with-SHA256",
-                "EC",
-                256,
-            ),
+            CertDetails {
+                public_key_curve: Some("P-256".to_string()),
+                ..cert(
+                    "leaf.example.com",
+                    "Issuing CA",
+                    "ecdsa-with-SHA256",
+                    "EC",
+                    256,
+                )
+            },
             cert(
                 "Issuing CA",
                 "Root CA",
@@ -1429,6 +1604,7 @@ mod tests {
             "EC 256; chain signed with ecdsa-with-SHA256, sha256WithRSAEncryption"
         );
         assert!(!assessment.pq.pq_safe);
+        // EPV-ADR-002: the P-256 leaf stays Critical; RSA-2048/4096 CAs are interim.
         assert_eq!(
             summary(&assessment),
             vec![
@@ -1439,14 +1615,14 @@ mod tests {
                     "leaf leaf.example.com"
                 ),
                 (
-                    "RSA_EC_CERTIFICATE_KEY",
-                    Critical,
+                    "INTERIM_CERTIFICATE_KEY",
+                    Warning,
                     Certificate,
                     "intermediate 1 Issuing CA"
                 ),
                 (
-                    "RSA_EC_CERTIFICATE_KEY",
-                    Critical,
+                    "INTERIM_CERTIFICATE_KEY",
+                    Warning,
                     Certificate,
                     "root Root CA"
                 ),
@@ -1564,5 +1740,506 @@ mod tests {
                 (Warning, Cipher, "NO_FORWARD_SECRECY"),
             ]
         );
+    }
+
+    // ---- EPV-REQ-003 / EPV-SPEC-002 ----
+
+    fn failed(message: &str) -> Option<ValidationResult> {
+        Some(ValidationResult {
+            passed: false,
+            message: message.to_string(),
+        })
+    }
+
+    fn passed(message: &str) -> Option<ValidationResult> {
+        Some(ValidationResult {
+            passed: true,
+            message: message.to_string(),
+        })
+    }
+
+    fn only_cert(cert: CertDetails) -> CryptoAssessment {
+        let mut result = modern_result();
+        result.cert_chain = vec![cert];
+        assess(&result)
+    }
+
+    /// EPV-REQ-003 AC-1.
+    #[test]
+    fn x25519_key_exchange_is_at_risk_with_classical_reason() {
+        let mut result = modern_result();
+        result.key_exchange_group = Some("x25519".to_string());
+        let risk = assess(&result).risk;
+        assert_eq!(
+            risk,
+            EndpointRisk {
+                level: RiskLevel::AtRisk,
+                at_risk: true,
+                reasons: vec!["CLASSICAL_KEY_EXCHANGE x25519".to_string()],
+            }
+        );
+    }
+
+    /// EPV-REQ-003 AC-2.
+    #[test]
+    fn hybrid_tls13_with_rsa_3072_and_4096_chain_is_interim() {
+        let mut result = modern_result();
+        result.cert_chain = vec![
+            cert(
+                "leaf.example.com",
+                "Issuing CA",
+                "sha384WithRSAEncryption",
+                "RSA",
+                3072,
+            ),
+            cert(
+                "Issuing CA",
+                "Root CA",
+                "sha384WithRSAEncryption",
+                "RSA",
+                4096,
+            ),
+        ];
+        let assessment = assess(&result);
+        assert_eq!(
+            summary(&assessment),
+            vec![
+                (
+                    "INTERIM_CERTIFICATE_KEY",
+                    Warning,
+                    Certificate,
+                    "leaf leaf.example.com"
+                ),
+                (
+                    "INTERIM_CERTIFICATE_KEY",
+                    Warning,
+                    Certificate,
+                    "intermediate 1 Issuing CA"
+                ),
+                ("PQ_KEY_EXCHANGE", Info, KeyExchange, HYBRID_GROUP),
+            ]
+        );
+        assert_eq!(
+            assessment.risk,
+            EndpointRisk {
+                level: RiskLevel::Interim,
+                at_risk: false,
+                reasons: vec![
+                    "INTERIM_CERTIFICATE_KEY leaf leaf.example.com".to_string(),
+                    "INTERIM_CERTIFICATE_KEY intermediate 1 Issuing CA".to_string(),
+                ],
+            }
+        );
+    }
+
+    /// EPV-REQ-003 AC-3.
+    #[test]
+    fn hybrid_tls13_with_all_ml_dsa_chain_and_passing_validation_is_not_at_risk() {
+        let mut result = modern_result();
+        result.cert_chain = vec![
+            cert("leaf.example.com", "PQ CA", "ML-DSA-87", "ML-DSA-87", 0),
+            cert("PQ CA", "PQ CA", "ML-DSA-87", "ML-DSA-87", 0),
+        ];
+        result.validation = Some(CertValidation {
+            hostname_match: passed("matches SAN"),
+            expiry_check: passed("valid until later"),
+            chain_valid: passed("chain verified against system trust store"),
+        });
+        let assessment = assess(&result);
+        assert_eq!(
+            summary(&assessment),
+            vec![("PQ_KEY_EXCHANGE", Info, KeyExchange, HYBRID_GROUP)]
+        );
+        assert_eq!(
+            assessment.risk,
+            EndpointRisk {
+                level: RiskLevel::NotAtRisk,
+                at_risk: false,
+                reasons: Vec::new(),
+            }
+        );
+    }
+
+    /// EPV-REQ-003 AC-4, EPV-ADR-002.
+    #[test]
+    fn ec_certificate_key_is_tiered_by_curve() {
+        let cases: &[(Option<&str>, &str, FindingSeverity)] = &[
+            (Some("P-256"), "RSA_EC_CERTIFICATE_KEY", Critical),
+            (Some("P-384"), "INTERIM_CERTIFICATE_KEY", Warning),
+            (Some("P-521"), "INTERIM_CERTIFICATE_KEY", Warning),
+            (Some("brainpoolP384r1"), "RSA_EC_CERTIFICATE_KEY", Critical),
+            (Some("secp256k1"), "RSA_EC_CERTIFICATE_KEY", Critical),
+            (None, "RSA_EC_CERTIFICATE_KEY", Critical),
+        ];
+        for (curve, code, severity) in cases {
+            let assessment = only_cert(ec_cert("ec", 384, *curve));
+            let cert_findings: Vec<_> = summary(&assessment)
+                .into_iter()
+                .filter(|f| f.2 == Certificate)
+                .collect();
+            assert_eq!(
+                cert_findings,
+                vec![(*code, *severity, Certificate, "leaf ec")],
+                "curve {curve:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn dsa_and_eddsa_certificate_keys_stay_critical() {
+        for (algorithm, bits) in [("DSA", 2048), ("Ed25519", 253), ("Ed448", 456)] {
+            let assessment = only_cert(cert("k", "CA", "sig", algorithm, bits));
+            let codes: Vec<_> = summary(&assessment)
+                .into_iter()
+                .filter(|f| f.2 == Certificate)
+                .map(|f| (f.0, f.1))
+                .collect();
+            let mut expected = vec![("RSA_EC_CERTIFICATE_KEY", Critical)];
+            if algorithm == "DSA" {
+                expected.insert(0, ("DSA_KEY", Critical));
+            }
+            assert_eq!(codes, expected, "{algorithm}");
+        }
+    }
+
+    #[test]
+    fn rsa_certificate_key_tiers_and_messages() {
+        let cases: &[(&str, u32, FindingSeverity, &str)] = &[
+            (
+                "RSA",
+                2048,
+                Warning,
+                "Certificate key is RSA 2048, the legacy minimum; RSA-3072 or P-384 is the interim floor. Not post-quantum safe; plan migration to ML-DSA.",
+            ),
+            (
+                "RSA",
+                3072,
+                Warning,
+                "Certificate key is RSA 3072, an interim stopgap that is not post-quantum safe; plan migration to ML-DSA.",
+            ),
+            (
+                "RSA-PSS",
+                4096,
+                Warning,
+                "Certificate key is RSA-PSS 4096, an interim stopgap that is not post-quantum safe; plan migration to ML-DSA.",
+            ),
+        ];
+        for (algorithm, bits, severity, message) in cases {
+            let assessment = only_cert(cert(
+                "rsa",
+                "CA",
+                "sha256WithRSAEncryption",
+                algorithm,
+                *bits,
+            ));
+            let found: Vec<_> = assessment
+                .findings
+                .iter()
+                .filter(|f| f.code == "INTERIM_CERTIFICATE_KEY")
+                .collect();
+            assert_eq!(found.len(), 1, "{algorithm} {bits}");
+            assert_eq!(found[0].severity, *severity);
+            assert_eq!(found[0].category, Certificate);
+            assert_eq!(found[0].subject, "leaf rsa");
+            assert_eq!(found[0].message, *message, "{algorithm} {bits}");
+            assert!(
+                !assessment
+                    .findings
+                    .iter()
+                    .any(|f| f.code == "RSA_EC_CERTIFICATE_KEY")
+            );
+        }
+    }
+
+    #[test]
+    fn ec_certificate_key_messages_are_exact() {
+        let interim = only_cert(ec_cert("ec", 384, Some("P-384")));
+        let found = interim
+            .findings
+            .iter()
+            .find(|f| f.code == "INTERIM_CERTIFICATE_KEY")
+            .unwrap();
+        assert_eq!(
+            found.message,
+            "Certificate key is EC P-384, an interim stopgap that is not post-quantum safe; plan migration to ML-DSA."
+        );
+        let critical = only_cert(ec_cert("ec", 256, Some("P-256")));
+        let found = critical
+            .findings
+            .iter()
+            .find(|f| f.code == "RSA_EC_CERTIFICATE_KEY")
+            .unwrap();
+        assert_eq!(
+            found.message,
+            "Certificate key is EC P-256, which is not post-quantum safe and outside the interim tier (P-384, P-521)."
+        );
+    }
+
+    #[test]
+    fn weak_ec_key_also_gets_the_critical_certificate_key_finding() {
+        let assessment = only_cert(ec_cert("ec", 224, Some("secp224r1")));
+        let codes: Vec<_> = summary(&assessment)
+            .into_iter()
+            .filter(|f| f.2 == Certificate)
+            .map(|f| (f.0, f.1))
+            .collect();
+        assert_eq!(
+            codes,
+            vec![
+                ("WEAK_EC_KEY", Critical),
+                ("RSA_EC_CERTIFICATE_KEY", Critical)
+            ]
+        );
+    }
+
+    /// EPV-ADR-002 key-exchange tiers.
+    #[test]
+    fn key_exchange_groups_are_tiered() {
+        let interim = [
+            "secp384r1",
+            "secp521r1",
+            "ffdhe3072",
+            "ffdhe4096",
+            "ffdhe6144",
+            "ffdhe8192",
+        ];
+        let critical = [
+            "x25519",
+            "x448",
+            "secp256r1",
+            "prime256v1",
+            "brainpoolP256r1",
+            "brainpoolP384r1",
+            "ffdhe2048",
+        ];
+        for group in interim {
+            let mut result = modern_result();
+            result.key_exchange_group = Some(group.to_string());
+            let assessment = assess(&result);
+            assert_eq!(
+                summary(&assessment),
+                vec![("INTERIM_KEY_EXCHANGE", Warning, KeyExchange, group)],
+                "group {group}"
+            );
+            assert_eq!(assessment.pq.key_exchange, PqStatus::Vulnerable);
+            assert_eq!(assessment.risk.level, RiskLevel::Interim, "group {group}");
+        }
+        for group in critical {
+            let mut result = modern_result();
+            result.key_exchange_group = Some(group.to_string());
+            let assessment = assess(&result);
+            assert_eq!(
+                summary(&assessment),
+                vec![("CLASSICAL_KEY_EXCHANGE", Critical, KeyExchange, group)],
+                "group {group}"
+            );
+            assert_eq!(assessment.risk.level, RiskLevel::AtRisk, "group {group}");
+        }
+    }
+
+    #[test]
+    fn interim_key_exchange_message_is_exact() {
+        let mut result = modern_result();
+        result.key_exchange_group = Some("secp384r1".to_string());
+        let assessment = assess(&result);
+        assert_eq!(
+            assessment.findings[0].message,
+            "Key exchange relies on an interim-tier elliptic-curve or finite-field group (P-384, P-521 or FFDH 3072+) and is not post-quantum safe; migrate to ML-KEM."
+        );
+    }
+
+    #[test]
+    fn groupless_tls12_key_exchange_stays_critical() {
+        let mut result = base_result("ECDHE-RSA-AES256-GCM-SHA384", 256, "TLSv1.2");
+        result.version_support = versions(false, false, true, true);
+        let assessment = assess(&result);
+        let kx: Vec<_> = summary(&assessment)
+            .into_iter()
+            .filter(|f| f.2 == KeyExchange)
+            .collect();
+        assert_eq!(
+            kx,
+            vec![("CLASSICAL_KEY_EXCHANGE", Critical, KeyExchange, "ECDHE")]
+        );
+    }
+
+    #[test]
+    fn cnsa_grade_groups_carry_the_cnsa_note() {
+        for (group, grade) in [
+            ("SecP384r1MLKEM1024", true),
+            ("MLKEM1024", true),
+            ("X25519MLKEM768", false),
+            ("MLKEM768", false),
+        ] {
+            let mut result = modern_result();
+            result.key_exchange_group = Some(group.to_string());
+            let message = assess(&result).findings[0].message.clone();
+            let expected = if grade {
+                "Key exchange uses a post-quantum ML-KEM group (CNSA 2.0 grade)."
+            } else {
+                "Key exchange uses a post-quantum ML-KEM group."
+            };
+            assert_eq!(message, expected, "group {group}");
+        }
+    }
+
+    /// EPV-REQ-003 AC-5, EPV-ADR-012.
+    #[test]
+    fn expired_certificate_is_a_critical_certificate_invalid_finding() {
+        let mut result = modern_result();
+        result.validation = Some(CertValidation {
+            hostname_match: passed("matches SAN"),
+            expiry_check: failed("expired (ended Jan  1 00:00:00 2020 GMT)"),
+            chain_valid: passed("chain verified against system trust store"),
+        });
+        let assessment = assess(&result);
+        assert_eq!(
+            summary(&assessment),
+            vec![
+                ("CERTIFICATE_INVALID", Critical, Certificate, "expiry"),
+                ("PQ_KEY_EXCHANGE", Info, KeyExchange, HYBRID_GROUP),
+            ]
+        );
+        assert_eq!(
+            assessment.findings[0].message,
+            "expired (ended Jan  1 00:00:00 2020 GMT)"
+        );
+        assert_eq!(
+            assessment.risk,
+            EndpointRisk {
+                level: RiskLevel::AtRisk,
+                at_risk: true,
+                reasons: vec!["CERTIFICATE_INVALID expiry".to_string()],
+            }
+        );
+    }
+
+    #[test]
+    fn each_failed_validation_check_is_its_own_finding_in_check_order() {
+        let mut result = modern_result();
+        result.validation = Some(CertValidation {
+            hostname_match: failed("hostname \"a\" does not match any SAN"),
+            expiry_check: failed("not yet valid (starts later)"),
+            chain_valid: failed("chain error"),
+        });
+        let found: Vec<_> = assess(&result)
+            .findings
+            .into_iter()
+            .filter(|f| f.code == "CERTIFICATE_INVALID")
+            .map(|f| (f.subject, f.message, f.severity, f.category))
+            .collect();
+        assert_eq!(
+            found,
+            vec![
+                (
+                    "hostname".to_string(),
+                    "hostname \"a\" does not match any SAN".to_string(),
+                    Critical,
+                    Certificate
+                ),
+                (
+                    "expiry".to_string(),
+                    "not yet valid (starts later)".to_string(),
+                    Critical,
+                    Certificate
+                ),
+                (
+                    "chain".to_string(),
+                    "chain error".to_string(),
+                    Critical,
+                    Certificate
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn no_validation_or_unrun_checks_yield_no_certificate_invalid() {
+        let mut result = modern_result();
+        result.validation = None;
+        assert!(
+            !assess(&result)
+                .findings
+                .iter()
+                .any(|f| f.code == "CERTIFICATE_INVALID")
+        );
+        result.validation = Some(CertValidation {
+            hostname_match: None,
+            expiry_check: None,
+            chain_valid: None,
+        });
+        assert!(
+            !assess(&result)
+                .findings
+                .iter()
+                .any(|f| f.code == "CERTIFICATE_INVALID")
+        );
+    }
+
+    #[test]
+    fn verdict_reasons_list_only_the_deciding_severity_in_finding_order() {
+        // Critical (decides) + Warning + Info.
+        let mut result = base_result("ECDHE-RSA-AES128-SHA", 128, "TLSv1.2");
+        result.key_exchange_group = Some("x25519".to_string());
+        result.version_support = versions(true, false, true, false);
+        result.cert_chain = vec![cert("leaf", "CA", "sha256WithRSAEncryption", "RSA", 2048)];
+        let risk = assess(&result).risk;
+        assert_eq!(risk.level, RiskLevel::AtRisk);
+        assert!(risk.at_risk);
+        assert_eq!(
+            risk.reasons,
+            vec![
+                "LEGACY_PROTOCOL TLS 1.0".to_string(),
+                "CLASSICAL_KEY_EXCHANGE x25519".to_string(),
+            ]
+        );
+
+        // Warning only: NO_TLS13, CBC and the interim leaf; no Critical.
+        let mut result = base_result("ECDHE-RSA-AES128-SHA", 128, "TLSv1.2");
+        result.key_exchange_group = Some(HYBRID_GROUP.to_string());
+        result.version_support = versions(false, false, true, false);
+        result.cert_chain = vec![cert("leaf", "CA", "sha256WithRSAEncryption", "RSA", 2048)];
+        let risk = assess(&result).risk;
+        assert_eq!(risk.level, RiskLevel::Interim);
+        assert!(!risk.at_risk);
+        assert_eq!(
+            risk.reasons,
+            vec![
+                "NO_TLS13 TLS 1.3".to_string(),
+                "CBC_MODE_CIPHER ECDHE-RSA-AES128-SHA (TLSv1.2)".to_string(),
+                "INTERIM_CERTIFICATE_KEY leaf leaf".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn info_findings_alone_are_not_at_risk() {
+        let risk = assess(&modern_result()).risk;
+        assert_eq!(risk, EndpointRisk::default());
+        assert_eq!(risk.level, RiskLevel::NotAtRisk);
+    }
+
+    #[test]
+    fn unknown_key_exchange_warning_makes_the_endpoint_interim() {
+        let mut result = modern_result();
+        result.key_exchange_group = None;
+        let risk = assess(&result).risk;
+        assert_eq!(risk.level, RiskLevel::Interim);
+        assert_eq!(
+            risk.reasons,
+            vec!["KEY_EXCHANGE_UNKNOWN key exchange".to_string()]
+        );
+    }
+
+    #[test]
+    fn assess_recomputes_risk_ignoring_a_stale_one() {
+        let clean = modern_result();
+        let mut stale = modern_result();
+        stale.assessment.risk = EndpointRisk {
+            level: RiskLevel::AtRisk,
+            at_risk: true,
+            reasons: vec!["STALE x".to_string()],
+        };
+        assert_eq!(assess(&clean).risk, assess(&stale).risk);
     }
 }

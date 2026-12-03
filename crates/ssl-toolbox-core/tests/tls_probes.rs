@@ -15,7 +15,9 @@ use ssl_toolbox_core::smtp::connect_and_check_smtp;
 use ssl_toolbox_core::tls::{
     connect_and_check, probe_pq_groups, probe_protocol_cipher_support, probe_tls_versions,
 };
-use ssl_toolbox_core::{FindingCategory, FindingSeverity, PqStatus, TlsVersionProbeResult};
+use ssl_toolbox_core::{
+    FindingCategory, FindingSeverity, PqStatus, RiskLevel, TlsVersionProbeResult,
+};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
@@ -306,21 +308,43 @@ fn full_scan_reports_negotiated_hybrid_group_and_pq_readiness() {
     assert_eq!(
         codes,
         vec![
-            ("RSA_EC_CERTIFICATE_KEY", FindingSeverity::Critical),
+            // EPV-ADR-002: the RSA-2048 leaf is interim (Warning), not Critical.
+            ("INTERIM_CERTIFICATE_KEY", FindingSeverity::Warning),
             ("PQ_KEY_EXCHANGE", FindingSeverity::Info),
         ]
     );
 }
 
+/// EPV-SPEC-002 V-3, EPV-ADR-010: group probes run without `full_scan`.
 #[test]
-fn quick_check_records_group_but_runs_no_group_probes() {
+fn default_check_probes_pq_groups_without_full_scan() {
     let server = TestServer::start(|b| tls13_with_groups(b, HYBRID_GROUP));
 
     let result = connect_and_check(HOST, server.port, false, false).unwrap();
 
     assert_eq!(result.key_exchange_group.as_deref(), Some(HYBRID_GROUP));
-    assert!(result.pq_group_probes.is_empty());
+    let probes: Vec<(&str, bool)> = result
+        .pq_group_probes
+        .iter()
+        .map(|probe| (probe.group.as_str(), probe.supported))
+        .collect();
+    assert_eq!(
+        probes,
+        PQ_GROUPS_IN_ORDER
+            .iter()
+            .map(|group| (*group, *group == HYBRID_GROUP))
+            .collect::<Vec<_>>()
+    );
+    // The cipher scan stays a full-scan feature.
+    assert!(result.cipher_scan.is_empty());
     assert_eq!(result.assessment.pq.key_exchange, PqStatus::Hybrid);
+    // Hybrid key exchange, TLS 1.3 only; the RSA-2048 self-signed leaf is interim.
+    assert_eq!(result.assessment.risk.level, RiskLevel::Interim);
+    assert!(!result.assessment.risk.at_risk);
+    assert_eq!(
+        result.assessment.risk.reasons,
+        vec!["INTERIM_CERTIFICATE_KEY leaf localhost".to_string()]
+    );
 }
 
 #[test]
@@ -465,6 +489,16 @@ fn tls10_only_endpoint_is_assessed_and_flagged_legacy_only() {
     assert_eq!(
         only.message,
         "A default modern client (OpenSSL 3.5) cannot connect; the endpoint only accepted legacy protocol or cipher settings."
+    );
+    // The verdict is recomputed after the fallback finding is added.
+    assert_eq!(result.assessment.risk.level, RiskLevel::AtRisk);
+    assert!(result.assessment.risk.at_risk);
+    assert!(
+        result
+            .assessment
+            .risk
+            .reasons
+            .contains(&format!("LEGACY_ONLY_ENDPOINT {endpoint}"))
     );
 }
 

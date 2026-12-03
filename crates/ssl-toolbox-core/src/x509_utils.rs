@@ -81,6 +81,23 @@ fn extract_public_key_algorithm(cert: &X509Ref) -> String {
         .unwrap_or_else(|| "Unknown".to_string())
 }
 
+/// Curve of an EC subject public key, `None` for any other key type
+/// (EPV-SPEC-002).
+///
+/// The NIST curves are named `P-256`, `P-384` and `P-521`; any other named curve
+/// gets OpenSSL's short name. A key with explicit curve parameters has no curve
+/// name and yields `None`.
+fn extract_public_key_curve(cert: &X509Ref) -> Option<String> {
+    let key = cert.public_key().ok()?;
+    let nid = key.ec_key().ok()?.group().curve_name()?;
+    Some(match nid {
+        Nid::X9_62_PRIME256V1 => "P-256".to_string(),
+        Nid::SECP384R1 => "P-384".to_string(),
+        Nid::SECP521R1 => "P-521".to_string(),
+        other => other.short_name().ok()?.to_string(),
+    })
+}
+
 const SLH_DSA_PARAMETER_SETS: [&str; 12] = [
     "SHA2-128s",
     "SHA2-128f",
@@ -258,6 +275,7 @@ pub fn x509_to_cert_details(cert: &X509Ref) -> CertDetails {
     let signature_algorithm = extract_signature_algorithm(cert);
     let public_key_bits = extract_public_key_bits(cert);
     let public_key_algorithm = extract_public_key_algorithm(cert);
+    let public_key_curve = extract_public_key_curve(cert);
     let serial_number = extract_serial_number(cert);
     let sha1_fingerprint = format_fingerprint(cert, MessageDigest::sha1());
     let sha256_fingerprint = format_fingerprint(cert, MessageDigest::sha256());
@@ -271,6 +289,7 @@ pub fn x509_to_cert_details(cert: &X509Ref) -> CertDetails {
         signature_algorithm,
         public_key_bits,
         public_key_algorithm,
+        public_key_curve,
         serial_number,
         sha1_fingerprint,
         sha256_fingerprint,
@@ -1016,6 +1035,53 @@ mod tests {
         let details = x509_to_cert_details(&self_signed_for_key(&key, MessageDigest::sha256()));
         assert_eq!(details.public_key_algorithm, "EC");
         assert_eq!(details.public_key_bits, 256);
+    }
+
+    fn ec_key(curve: Nid) -> PKey<openssl::pkey::Private> {
+        let group = openssl::ec::EcGroup::from_curve_name(curve).unwrap();
+        PKey::from_ec_key(openssl::ec::EcKey::generate(&group).unwrap()).unwrap()
+    }
+
+    /// EPV-SPEC-002 V-2.
+    #[test]
+    fn public_key_curve_names_the_nist_curves() {
+        for (nid, expected) in [
+            (Nid::X9_62_PRIME256V1, "P-256"),
+            (Nid::SECP384R1, "P-384"),
+            (Nid::SECP521R1, "P-521"),
+        ] {
+            let key = ec_key(nid);
+            let details = x509_to_cert_details(&self_signed_for_key(&key, MessageDigest::sha256()));
+            assert_eq!(details.public_key_algorithm, "EC");
+            assert_eq!(
+                details.public_key_curve.as_deref(),
+                Some(expected),
+                "{expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn public_key_curve_uses_the_openssl_short_name_for_other_curves() {
+        let key = ec_key(Nid::BRAINPOOL_P384R1);
+        let details = x509_to_cert_details(&self_signed_for_key(&key, MessageDigest::sha384()));
+        assert_eq!(details.public_key_curve.as_deref(), Some("brainpoolP384r1"));
+    }
+
+    #[test]
+    fn public_key_curve_is_none_for_non_ec_keys() {
+        let rsa = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+        let details = x509_to_cert_details(&self_signed_for_key(&rsa, MessageDigest::sha256()));
+        assert_eq!(details.public_key_curve, None);
+
+        let ed = PKey::generate_ed25519().unwrap();
+        let details = x509_to_cert_details(&self_signed_for_key(&ed, MessageDigest::null()));
+        assert_eq!(details.public_key_algorithm, "Ed25519");
+        assert_eq!(details.public_key_curve, None);
+
+        let ml_dsa = generate_key_by_oid("2.16.840.1.101.3.4.3.18");
+        let details = x509_to_cert_details(&self_signed_for_key(&ml_dsa, MessageDigest::null()));
+        assert_eq!(details.public_key_curve, None);
     }
 
     #[test]

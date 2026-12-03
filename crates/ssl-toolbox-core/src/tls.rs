@@ -19,7 +19,8 @@ use crate::{
 /// including NULL and anonymous ones, at security level 0 (EPV-ADR-003).
 const PROBE_CIPHER_LIST: &str = "ALL:COMPLEMENTOFALL:@SECLEVEL=0";
 
-/// ML-KEM groups probed one at a time by the full scan (EPV-ADR-001).
+/// ML-KEM groups probed one at a time on every HTTPS/LDAPS check (EPV-ADR-001,
+/// EPV-ADR-010).
 const PQ_GROUPS: [&str; 6] = [
     "X25519MLKEM768",
     "SecP256r1MLKEM768",
@@ -290,20 +291,20 @@ pub fn connect_and_check(
     let mut result = build_result_from_tls_stream(&ssl_stream, host, port, verify)?;
 
     let version_support = probe_tls_versions(host, port);
-    let (cipher_scan, pq_group_probes) = if full_scan {
-        let tls13_supported = version_support
-            .iter()
-            .any(|probe| probe.label == "TLS 1.3" && probe.supported);
-        (
-            probe_protocol_cipher_support(host, port, &version_support),
-            if tls13_supported {
-                probe_pq_groups(host, port)
-            } else {
-                Vec::new()
-            },
-        )
+    let tls13_supported = version_support
+        .iter()
+        .any(|probe| probe.label == "TLS 1.3" && probe.supported);
+    // Group probes are cheap and answer the PQ question, so they run on every
+    // check (EPV-ADR-010); the ~40-handshake cipher scan stays full-scan only.
+    let pq_group_probes = if tls13_supported {
+        probe_pq_groups(host, port)
     } else {
-        (Vec::new(), Vec::new())
+        Vec::new()
+    };
+    let cipher_scan = if full_scan {
+        probe_protocol_cipher_support(host, port, &version_support)
+    } else {
+        Vec::new()
     };
     result.version_support = version_support;
     result.cipher_scan = cipher_scan;

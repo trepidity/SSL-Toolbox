@@ -623,6 +623,7 @@ mod tests {
                 signature_algorithm: "sha256WithRSAEncryption".to_string(),
                 public_key_bits: 2048,
                 public_key_algorithm: String::new(),
+                public_key_curve: None,
                 serial_number: "01".to_string(),
                 sha1_fingerprint: "sha1".to_string(),
                 sha256_fingerprint: "sha256-a".to_string(),
