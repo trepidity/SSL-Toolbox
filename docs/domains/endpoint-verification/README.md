@@ -26,6 +26,9 @@ Prefix `EPV`. TLS endpoint verification (HTTPS, LDAPS, SMTP, SQL Server): probes
 | [EPV-ADR-010](decisions/adr-010-default-pq-group-probes.md) | Probe ML-KEM groups on every HTTPS/LDAPS verification | proposed | Amends EPV-ADR-001 |
 | [EPV-ADR-011](decisions/adr-011-fold-plan-001-tasks.md) | Deliver EPV-PLAN-001 Tasks 2 and 3 inside EPV-PLAN-002 | proposed | One pass per front-end |
 | [EPV-ADR-012](decisions/adr-012-validation-in-verdict.md) | Certificate validation failures count toward the risk verdict | proposed | `CERTIFICATE_INVALID` Critical |
+| [EPV-ADR-013](decisions/adr-013-sub-2048-rsa-critical-tier.md) | RSA keys below 2048 bits carry both WEAK_RSA_KEY and RSA_EC_CERTIFICATE_KEY | proposed | Complete RSA/EC inventory |
+| [EPV-ADR-014](decisions/adr-014-cnsa-note-scope.md) | The CNSA 2.0 note on PQ_KEY_EXCHANGE covers probe-accepted groups | proposed | Shows CNSA-capable servers |
+| [EPV-ADR-015](decisions/adr-015-interim-group-aliases.md) | Interim group matching is case-insensitive and accepts P-384/P-521 aliases | proposed | Robust naming |
 
 ## Specifications
 

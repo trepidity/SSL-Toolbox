@@ -35,12 +35,12 @@ superseded_by: []
 | Code | Severity | Category | Fires when |
 | --- | --- | --- | --- |
 | `CLASSICAL_KEY_EXCHANGE` | Critical | KeyExchange | Status Vulnerable and the group is not interim: X25519, X448, P-256/secp256r1/prime256v1, any other curve except P-384/P-521, `ffdhe2048`, static RSA, or groupless TLS ≤1.2 ECDHE/ECDH/DHE |
-| `INTERIM_KEY_EXCHANGE` (new) | Warning | KeyExchange | Status Vulnerable and the group is `secp384r1`, `secp521r1`, `ffdhe3072`, `ffdhe4096`, `ffdhe6144` or `ffdhe8192` |
-| `RSA_EC_CERTIFICATE_KEY` | Critical | Certificate | Key is DSA, Ed25519, Ed448, or EC with `public_key_curve` not `P-384`/`P-521` (incl. `None`) |
+| `INTERIM_KEY_EXCHANGE` (new) | Warning | KeyExchange | Status Vulnerable and the group is `secp384r1`, `secp521r1`, `ffdhe3072`, `ffdhe4096`, `ffdhe6144` or `ffdhe8192` (case-insensitive; `P-384`/`P-521` aliases — EPV-ADR-015, proposed) |
+| `RSA_EC_CERTIFICATE_KEY` | Critical | Certificate | Key is DSA, Ed25519, Ed448, EC with `public_key_curve` not `P-384`/`P-521` (incl. `None`), or RSA below 2048 (also `WEAK_RSA_KEY`) — EPV-ADR-013, proposed |
 | `INTERIM_CERTIFICATE_KEY` (new) | Warning | Certificate | Key is RSA/RSA-PSS ≥ 2048 bits, or EC P-384/P-521. RSA 2048 message names it the legacy minimum and RSA-3072/P-384 the interim floor |
 | `WEAK_EC_KEY` | Critical | Certificate | EC under 256 bits (unchanged; also gets `RSA_EC_CERTIFICATE_KEY`) |
 | `CERTIFICATE_INVALID` (new) | Critical | Certificate | `validation` is Some and a check has `passed == false`; one finding per failed check; subject `hostname`, `expiry` or `chain`; message is that check's own message |
-`PQ_KEY_EXCHANGE` stays Info; its message adds `(CNSA 2.0 grade)` when the group is `SecP384r1MLKEM1024` or `MLKEM1024`.
+`PQ_KEY_EXCHANGE` stays Info; its message adds `(CNSA 2.0 grade)` when any listed group (negotiated or probe-accepted) is `SecP384r1MLKEM1024` or `MLKEM1024` — EPV-ADR-014, proposed.
 
 ### Verdict
 - `level`: `AtRisk` if any finding is Critical; else `Interim` if any is Warning; else `NotAtRisk`. `at_risk = level == AtRisk`.
