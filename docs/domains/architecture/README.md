@@ -30,13 +30,16 @@ Prefix `ARC`. Workspace architecture, crate boundaries, cross-cutting contracts 
 | [ARC-ADR-006](decisions/adr-006-vendored-openssl.md) | Vendor OpenSSL; do not depend on a system OpenSSL | proposed | Statically linked vendored OpenSSL; system trust store still used for chain validation |
 | [ARC-ADR-007](decisions/adr-007-fips-not-supported.md) | FIPS 140 mode is not supported | proposed | The vendored OpenSSL has no FIPS provider; FIPS environments use platform-native tools |
 | [ARC-ADR-008](decisions/adr-008-single-binary-cli-no-runtime-deps.md) | The CLI is a single binary with no runtime dependencies | proposed | One executable; no JRE, Python or shared libraries beyond libc/kernel32 |
-| [ARC-ADR-009](decisions/adr-009-releases-ship-cli-only.md) | Releases ship the CLI only | proposed | Release workflow builds five CLI targets plus sha256sums; no desktop bundles |
+| [ARC-ADR-009](decisions/adr-009-releases-ship-cli-only.md) | Releases ship the CLI only | proposed | Superseded by ARC-ADR-016 (proposed): the workflow also publishes Windows desktop installers |
 | [ARC-ADR-010](decisions/adr-010-no-transport-seam-network-verification.md) | Network-dependent verification has no injectable transport seam (known gap) | proposed | `OpRequest::VerifyEndpoint` reaches the network through sockets core constructs itself; no L0 coverage |
 | [ARC-ADR-011](decisions/adr-011-ops-single-engine-and-ca-wiring.md) | The ops crate is the single engine and the only place a CA plugin is wired | proposed | Front-ends call ops; only ops constructs a CA plugin; bypassing ops makes front-ends drift |
 | [ARC-ADR-012](decisions/adr-012-migration-domain-placement.md) | Legacy sections are placed in the domain of the capability they describe | proposed | Migration call: §3 to key-csr, state.json to workflow |
 | [ARC-ADR-013](decisions/adr-013-non-protections-as-excluded-scope.md) | §11.2 non-protections are the threat model's Excluded scope, not decisions | proposed | Migration call |
 | [ARC-ADR-014](decisions/adr-014-hive-design-one-time-items.md) | The hive design's deliverables, execution order and success criteria map to no ongoing record | proposed | Migration call |
-| [ARC-ADR-015](decisions/adr-015-legacy-contradictions-kept.md) | Contradictions inside ARCHITECTURE.md are kept verbatim as open questions, not resolved | proposed | Open questions for Jared |
+| [ARC-ADR-015](decisions/adr-015-legacy-contradictions-kept.md) | Contradictions inside ARCHITECTURE.md are kept verbatim as open questions, not resolved | proposed | Contradictions kept as open questions; reconciled against the code on 2026-12-03 (see Follow-up) |
+| [ARC-ADR-016](decisions/adr-016-releases-ship-cli-and-windows-installers.md) | Releases ship the CLI and Windows desktop installers | proposed | Supersedes ARC-ADR-009; five CLI archives, MSI and NSIS installers, sha256sums.txt; no macOS/Linux desktop bundles |
+| [ARC-ADR-017](decisions/adr-017-core-module-table-matches-code.md) | ARC-SPEC-004 lists every module `ssl-toolbox-core` declares | proposed | Thirteen modules incl. assessment, ldap, vault; dependency list corrected |
+| [ARC-ADR-018](decisions/adr-018-front-end-differences-are-three.md) | ARC-REQ-007 counts three deliberate front-end differences | proposed | Count follows the list: secret collection, input supply, rendering |
 
 ## Specifications
 

@@ -18,13 +18,15 @@ Prefix `CA`. CA plugin trait and the Sectigo integration.
 | [CA-ADR-003](decisions/adr-003-test-auth-is-a-token-fetch.md) | `test_auth` fetches a token and nothing else | proposed | Credential checks must not depend on a valid organisation ID or have CA-side effects |
 | [CA-ADR-004](decisions/adr-004-search-enriches-dates-by-default.md) | Search fills status and dates by default at the cost of one request per row | proposed | include_dates is a flag, on by default; page size is the operator's lever |
 | [CA-ADR-005](decisions/adr-005-sectigo-token-cache.md) | Sectigo access tokens are cached in memory for reuse | accepted | Owner ruling: 4-minute in-memory cache; test_auth bypasses it |
+| [CA-ADR-006](decisions/adr-006-caplugin-trait-matches-code.md) | CA-SPEC-001 specifies the `CaPlugin` trait as the code defines it | proposed | Seven methods; collect_cert returns Vec<u8>; test_auth included; search types added to CA-SPEC-002 |
+| [CA-ADR-007](decisions/adr-007-collectformat-seven-variants.md) | `CollectFormat` has seven variants; CA-SPEC-002 lists all seven | proposed | The three legacy names do not exist in the code; Sectigo mapping stays in CA-SPEC-007 |
 
 ## Specifications
 
 | ID | Title | Status | Summary |
 | --- | --- | --- | --- |
-| [CA-SPEC-001](specs/spec-001-caplugin-trait.md) | `CaPlugin` trait contract | proposed | CaPlugin methods, inputs, outputs and error surface |
-| [CA-SPEC-002](specs/spec-002-shared-types.md) | Shared CA types (`CertProfile`, `SubmitOptions`, `CollectFormat`) | proposed | Field shapes and semantics for profile, submit options and collect format |
+| [CA-SPEC-001](specs/spec-001-caplugin-trait.md) | `CaPlugin` trait contract | proposed | The seven CaPlugin methods, inputs, outputs and error surface |
+| [CA-SPEC-002](specs/spec-002-shared-types.md) | Shared CA types (`CertProfile`, `SubmitOptions`, `CollectFormat`, search types) | proposed | Field shapes for profile, submit options, the seven collect formats and the search filter, summary and details |
 | [CA-SPEC-003](specs/spec-003-adding-a-ca-plugin.md) | Adding a new CA plugin crate | proposed | Conventions: crate layout, config struct, CaPlugin impl, constructor, ops feature wiring |
 | [CA-SPEC-004](specs/spec-004-sectigo-authentication.md) | Sectigo authentication | proposed | OAuth 2.0 client-credentials grant; token fetched per call (cached 4 min); credentials handed in; test_auth |
 | [CA-SPEC-005](specs/spec-005-sectigo-configuration-sources.md) | Sectigo configuration sources | proposed | Env variable, JSON key and requirement for each Sectigo setting; precedence; abort cases |

@@ -6,7 +6,7 @@ status: proposed
 owner: Jared
 release_scope: [unresolved]
 applies_to: [key-csr, ca]
-depends_on: [CSR-SPEC-001, CSR-ADR-007]
+depends_on: [CSR-SPEC-001, CSR-ADR-007, CSR-ADR-009]
 external_dependencies: []
 supersedes: []
 superseded_by: []
@@ -21,12 +21,13 @@ superseded_by: []
 - CSR-SPEC-001 — layering.
 - ARC-REQ-008 — secrets are never in JSON.
 - CSR-ADR-007 — half-set override is an error.
+- CSR-ADR-009 — the compiled `api_base` default.
 
 ## Inputs and Outputs
 | File | Schema | Rules |
 | --- | --- | --- |
 | `.ssl-toolbox/config.json` | `CsrDefaults` in `ssl-toolbox-core`: `country`, `state`, `locality`, `organization`, `org_unit`, `email` | CSR defaults consumed by interactive prompts. All fields optional, default to empty strings. Only non-empty fields overlay the layer below (`merge_csr_defaults`) |
-| `.ssl-toolbox/sectigo.json` | `SectigoConfig`: `api_base`, `org_id`, `product_code`, `token_url` | Sectigo plugin settings. `api_base` defaults to `https://cert-manager.com` |
+| `.ssl-toolbox/sectigo.json` | `SectigoConfig`: `api_base`, `org_id`, `product_code`, `token_url` | Sectigo plugin settings. `api_base` defaults to `https://admin.enterprise.sectigo.com` (CSR-ADR-009, proposed) |
 | `.env` | Environment variables | Secrets only, and optional rather than required. `SCM_CLIENT_ID` / `SCM_CLIENT_SECRET` override the vault when both are set. `SCM_TOKEN_URL` is sourced from either env or `sectigo.json` |
 
 ## States and Transitions

@@ -16,6 +16,8 @@ Prefix `WFL`. Workflow memory, persistent state, palette and workspace scanning.
 | [WFL-ADR-001](decisions/adr-001-cli-subcommand-only-no-menu.md) | The CLI is subcommand-only; navigation is the GUI's job | proposed | Interactive menu, dashboard and command palette removed in 2.1; workflow model kept front-end agnostic |
 | [WFL-ADR-002](decisions/adr-002-ca-request-persistence-failure-swallowed.md) | A failure to record a submitted CA request is swallowed | proposed | The order exists at the CA regardless; failing the submission would invite a duplicate |
 | [WFL-ADR-003](decisions/adr-003-ca-request-recording-seam-gap.md) | The CA request recording path is not exercised at L0 (known seam gap) | proposed | Recording runs only after a successful CA submission; read path and list rules are covered |
+| [WFL-ADR-004](decisions/adr-004-recent-jobs-replay-contract.md) | WFL-SPEC-005 states the replay behaviours the code implements and leaves open the one it does not | proposed | Convert format, profile and old-state loading are contract; no replay consumer exists |
+| [WFL-ADR-005](decisions/adr-005-workspace-scan-contract-matches-code.md) | WFL-SPEC-006 states the scan behaviours the code implements, including its soft file cap | proposed | Compound PEM names, all symlinks skipped, chain precedence, cap checked per directory |
 
 ## Specifications
 

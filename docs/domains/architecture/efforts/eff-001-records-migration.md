@@ -24,6 +24,6 @@ Jared, 2026-12-03: "Complete the document migration too for ssl-toolkit"
 - Review: none (review: no).
 - Merged into feat/crypto-assessment-pq at 7e7d0e1; remaining legacy references repointed in 432cd65; check-records 0 failures; Rust and TS gates pass.
 - Migration calls: ARC-ADR-012, ARC-ADR-013, ARC-ADR-014, ARC-ADR-015 (proposed).
-- Open questions for Jared, kept in their records (ARC-ADR-015): ARC-ADR-009 (CLI-only releases vs Windows installers), CA-SPEC-001/002 vs CA-SPEC-007 (CollectFormat), ARC-SPEC-004, CSR-SPEC-001, ARC-REQ-007, WFL-SPEC-005/006, EPV-SPEC-106.
+- Open questions reconciled against the code on 2026-12-03 (each a proposed record; ARC-ADR-015): ARC-ADR-009 superseded by ARC-ADR-016 (releases); CA-SPEC-001 by CA-ADR-006 and CA-SPEC-002 by CA-ADR-007 (trait, CollectFormat); CSR-SPEC-001 by CSR-ADR-008, with CSR-ADR-009 and CSR-ADR-010 for two stale facts found on the way; ARC-SPEC-004 by ARC-ADR-017; ARC-REQ-007 by ARC-ADR-018; WFL-SPEC-005 by WFL-ADR-004 and WFL-SPEC-006 by WFL-ADR-005; EPV-SPEC-106 by EPV-ADR-020. Still open for Jared: EPV-ADR-020 (whether `--no-verify` should skip chain validation only), the unimplemented IWH-07 replay fallback (WFL-SPEC-005), and the soft 200-file scan cap (WFL-ADR-005).
 - Resolved by owner: token cache (CA-ADR-005, accepted).
 - Pending: Jared's acceptance.

@@ -20,12 +20,15 @@ Prefix `CSR`. Configuration model, credential vault, RSA key and CSR generation,
 | [CSR-ADR-005](decisions/adr-005-vault-passphrase-user-held-no-recovery.md) | The vault passphrase is user-held, prompted for, cached per process, and unrecoverable | proposed | No machine-derived key; prompt once per launch/invocation; no escrow or recovery |
 | [CSR-ADR-006](decisions/adr-006-vault-user-scope-only.md) | The credential vault exists in user scope only | proposed | A project-scope vault would be committed or shared through a working directory |
 | [CSR-ADR-007](decisions/adr-007-half-set-credential-override-is-error.md) | Setting only one of SCM_CLIENT_ID / SCM_CLIENT_SECRET is an error | proposed | A half-configured override must not silently authenticate as a different account |
+| [CSR-ADR-008](decisions/adr-008-config-layers-are-five-credentials-separate.md) | Configuration resolves through five ordered layers; credentials resolve separately | proposed | Vault is a credential source, not a config layer; merge rules per file |
+| [CSR-ADR-009](decisions/adr-009-sectigo-api-base-default.md) | The compiled default for Sectigo `api_base` is `https://admin.enterprise.sectigo.com` | proposed | Corrects three records that said cert-manager.com |
+| [CSR-ADR-010](decisions/adr-010-credential-resolution-function-names.md) | Credential resolution is `credentials::availability`, read by `resolve` and `status` | proposed | Corrects the nonexistent resolve_with_source |
 
 ## Specifications
 
 | ID | Title | Status | Summary |
 | --- | --- | --- | --- |
-| [CSR-SPEC-001](specs/spec-001-config-layering.md) | Configuration layering | proposed | Ordered resolution layers: defaults, user, project, vault, env/.env, CLI flags; later overrides earlier |
+| [CSR-SPEC-001](specs/spec-001-config-layering.md) | Configuration layering | proposed | Five ordered layers: defaults, user, project, env/.env, CLI flags; credentials resolve separately (env then vault) |
 | [CSR-SPEC-002](specs/spec-002-config-file-contracts.md) | Configuration file contracts (config.json, sectigo.json, .env) | proposed | Schemas and rules for config.json, sectigo.json and .env; secrets never in JSON |
 | [CSR-SPEC-003](specs/spec-003-credential-vault-file.md) | Credential vault file (`credentials.vault`) | proposed | Encrypted vault format: scrypt N=32768,r=8,p=1 -> AES-256-GCM; mode 0600 in 0700 directory; user scope only |
 | [CSR-SPEC-004](specs/spec-004-credential-resolution.md) | Credential resolution order | proposed | Credentials resolve env first then vault; one resolution function shared by resolver and status |

@@ -6,7 +6,7 @@ status: proposed
 owner: Jared
 release_scope: [unresolved]
 applies_to: [key-csr, ca]
-depends_on: [CSR-ADR-004, CSR-ADR-007]
+depends_on: [CSR-ADR-004, CSR-ADR-007, CSR-ADR-010]
 external_dependencies: []
 supersedes: []
 superseded_by: []
@@ -20,12 +20,13 @@ superseded_by: []
 ## Governing Records
 - CSR-ADR-004 — env then vault, no JSON layer.
 - CSR-ADR-007 — half-set override is an error.
+- CSR-ADR-010 — the resolution function.
 - CA-SPEC-005 — Sectigo configuration sources.
 
 ## Inputs and Outputs
 Credentials resolve through two layers and no others: environment variables first, then the vault. There is no JSON layer for a credential and no project scope for the vault.
 
-Resolution order lives in exactly one function, `credentials::resolve_with_source` (in `ssl-toolbox-ops::credentials`). Both the resolver used by a CA call and the status a settings screen displays read from it, so what the UI reports and what the network call uses cannot drift apart.
+Resolution order lives in exactly one function, `credentials::availability` (in `ssl-toolbox-ops::credentials`; CSR-ADR-010, proposed). The resolver used by a CA call (`credentials::resolve`), the status a settings screen displays (`credentials::status`) and the CLI's passphrase-prompt decision all read from it, so what the UI reports and what the network call uses cannot drift apart.
 
 ## States and Transitions
 None.

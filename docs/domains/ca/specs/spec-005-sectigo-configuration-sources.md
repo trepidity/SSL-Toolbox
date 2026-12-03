@@ -6,7 +6,7 @@ status: proposed
 owner: Jared
 release_scope: [unresolved]
 applies_to: [ca]
-depends_on: [CSR-SPEC-004]
+depends_on: [CSR-SPEC-004, CSR-ADR-009]
 external_dependencies: []
 supersedes: []
 superseded_by: []
@@ -21,11 +21,12 @@ superseded_by: []
 - CSR-SPEC-001 — layering.
 - CSR-SPEC-004 — credential resolution.
 - CSR-SPEC-002 — file contracts.
+- CSR-ADR-009 — the compiled `api_base` default.
 
 ## Inputs and Outputs
 | Setting | Env variable | JSON key | Required |
 | --- | --- | --- | --- |
-| API base URL | `SECTIGO_API_BASE` | `api_base` | No (defaults to `https://cert-manager.com`) |
+| API base URL | `SECTIGO_API_BASE` | `api_base` | No (defaults to `https://admin.enterprise.sectigo.com`; CSR-ADR-009, proposed) |
 | Organisation ID | `SECTIGO_ORG_ID` | `org_id` | Yes for submit/list |
 | Default product code | `SECTIGO_PRODUCT_CODE` | `product_code` | No |
 | Token URL | `SCM_TOKEN_URL` | `token_url` | Yes |
