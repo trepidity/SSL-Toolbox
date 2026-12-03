@@ -602,6 +602,7 @@ mod tests {
                 issuer: "Example Issuer".to_string(),
                 signature_algorithm: "sha256WithRSAEncryption".to_string(),
                 public_key_bits: 2048,
+                public_key_algorithm: String::new(),
                 serial_number: "01".to_string(),
                 sha1_fingerprint: "sha1".to_string(),
                 sha256_fingerprint: "sha256".to_string(),
@@ -621,6 +622,9 @@ mod tests {
                 chain_valid: None,
             }),
             chain_sent_out_of_order: false,
+            key_exchange_group: None,
+            pq_group_probes: Vec::new(),
+            assessment: Default::default(),
         };
 
         let rendered = render_tls_check_result(&result, "HTTPS Endpoint Verification");
@@ -655,6 +659,7 @@ mod tests {
                 issuer: "Example Issuer".to_string(),
                 signature_algorithm: "sha256WithRSAEncryption".to_string(),
                 public_key_bits: 2048,
+                public_key_algorithm: String::new(),
                 serial_number: "01".to_string(),
                 sha1_fingerprint: "sha1".to_string(),
                 sha256_fingerprint: "sha256".to_string(),
@@ -664,6 +669,9 @@ mod tests {
             cipher_scan: Vec::new(),
             validation: None,
             chain_sent_out_of_order: true,
+            key_exchange_group: None,
+            pq_group_probes: Vec::new(),
+            assessment: Default::default(),
         };
 
         let rendered = render_tls_check_result(&result, "HTTPS Endpoint Verification");
@@ -710,6 +718,7 @@ mod tests {
                 issuer: "Test Root".to_string(),
                 signature_algorithm: "sha256WithRSAEncryption".to_string(),
                 public_key_bits: 4096,
+                public_key_algorithm: String::new(),
                 serial_number: "01".to_string(),
                 sha1_fingerprint: "sha1".to_string(),
                 sha256_fingerprint: "sha256".to_string(),
@@ -722,6 +731,7 @@ mod tests {
                 issuer: "Test Root".to_string(),
                 signature_algorithm: "sha256WithRSAEncryption".to_string(),
                 public_key_bits: 3072,
+                public_key_algorithm: String::new(),
                 serial_number: "02".to_string(),
                 sha1_fingerprint: "sha1".to_string(),
                 sha256_fingerprint: "sha256".to_string(),
@@ -734,6 +744,7 @@ mod tests {
                 issuer: "Test Intermediate".to_string(),
                 signature_algorithm: "sha256WithRSAEncryption".to_string(),
                 public_key_bits: 2048,
+                public_key_algorithm: String::new(),
                 serial_number: "03".to_string(),
                 sha1_fingerprint: "sha1".to_string(),
                 sha256_fingerprint: "sha256".to_string(),
@@ -759,6 +770,7 @@ mod tests {
                 issuer: "Test Intermediate".to_string(),
                 signature_algorithm: "sha256WithRSAEncryption".to_string(),
                 public_key_bits: 2048,
+                public_key_algorithm: String::new(),
                 serial_number: "03".to_string(),
                 sha1_fingerprint: "sha1".to_string(),
                 sha256_fingerprint: "sha256".to_string(),
@@ -771,6 +783,7 @@ mod tests {
                 issuer: "Test Root".to_string(),
                 signature_algorithm: "sha256WithRSAEncryption".to_string(),
                 public_key_bits: 3072,
+                public_key_algorithm: String::new(),
                 serial_number: "02".to_string(),
                 sha1_fingerprint: "sha1".to_string(),
                 sha256_fingerprint: "sha256".to_string(),
@@ -783,6 +796,7 @@ mod tests {
                 issuer: "Test Root".to_string(),
                 signature_algorithm: "sha256WithRSAEncryption".to_string(),
                 public_key_bits: 4096,
+                public_key_algorithm: String::new(),
                 serial_number: "01".to_string(),
                 sha1_fingerprint: "sha1".to_string(),
                 sha256_fingerprint: "sha256".to_string(),

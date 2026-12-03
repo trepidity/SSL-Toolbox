@@ -330,6 +330,9 @@ mod tests {
             cipher_scan: Vec::new(),
             validation: None,
             chain_sent_out_of_order: false,
+            key_exchange_group: None,
+            pq_group_probes: Vec::new(),
+            assessment: Default::default(),
         };
 
         let exported = export_cert_chain_pem(&result, &dir).expect("exported certs");

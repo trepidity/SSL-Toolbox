@@ -9,6 +9,11 @@ pub struct CertDetails {
     pub issuer: String,
     pub signature_algorithm: String,
     pub public_key_bits: u32,
+    /// Subject public key algorithm: `RSA`, `RSA-PSS`, `EC`, `Ed25519`, `Ed448`,
+    /// `DSA`, `ML-DSA-<n>`, `SLH-DSA-<params>`, OpenSSL's short name for any other
+    /// OID, or `Unknown`. Empty when read from data that predates the field.
+    #[serde(default)]
+    pub public_key_algorithm: String,
     pub serial_number: String,
     pub sha1_fingerprint: String,
     pub sha256_fingerprint: String,
@@ -219,6 +224,76 @@ pub struct TlsCheckResult {
     /// that can break strict, non-path-building TLS clients).
     #[serde(default)]
     pub chain_sent_out_of_order: bool,
+    /// `SSL_get0_group_name` of the default handshake; `None` when OpenSSL
+    /// reports no group (for example static RSA key exchange).
+    #[serde(default)]
+    pub key_exchange_group: Option<String>,
+    /// Per-group ML-KEM probes. Populated only by an HTTPS/LDAPS full scan when
+    /// the server supports TLS 1.3; empty otherwise.
+    #[serde(default)]
+    pub pq_group_probes: Vec<KeyExchangeGroupProbe>,
+    /// Weak-crypto, RSA/EC exposure and PQ-readiness assessment, computed in core.
+    #[serde(default)]
+    pub assessment: CryptoAssessment,
+}
+
+/// How serious a finding is. Ordered: `Critical` > `Warning` > `Info`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum FindingSeverity {
+    Info,
+    Warning,
+    Critical,
+}
+
+/// What a finding is about. Declaration order is the finding sort order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum FindingCategory {
+    Protocol,
+    Cipher,
+    KeyExchange,
+    Certificate,
+}
+
+/// Quantum-resistance of key exchange or authentication.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PqStatus {
+    Vulnerable,
+    Hybrid,
+    PostQuantum,
+    #[default]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecurityFinding {
+    pub code: String,
+    pub severity: FindingSeverity,
+    pub category: FindingCategory,
+    /// The protocol, suite, group or certificate the finding is about.
+    pub subject: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PqReadiness {
+    pub key_exchange: PqStatus,
+    pub key_exchange_detail: String,
+    pub authentication: PqStatus,
+    pub authentication_detail: String,
+    pub pq_safe: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CryptoAssessment {
+    /// Sorted by severity (descending), then category, then insertion order.
+    pub findings: Vec<SecurityFinding>,
+    pub pq: PqReadiness,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyExchangeGroupProbe {
+    pub group: String,
+    pub supported: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -259,4 +334,118 @@ pub struct CsrDefaults {
     pub org_unit: String,
     #[serde(default)]
     pub email: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn severity_orders_critical_above_warning_above_info() {
+        assert!(FindingSeverity::Critical > FindingSeverity::Warning);
+        assert!(FindingSeverity::Warning > FindingSeverity::Info);
+    }
+
+    #[test]
+    fn category_sorts_in_declaration_order() {
+        let mut categories = vec![
+            FindingCategory::Certificate,
+            FindingCategory::Protocol,
+            FindingCategory::KeyExchange,
+            FindingCategory::Cipher,
+        ];
+        categories.sort();
+        assert_eq!(
+            categories,
+            vec![
+                FindingCategory::Protocol,
+                FindingCategory::Cipher,
+                FindingCategory::KeyExchange,
+                FindingCategory::Certificate,
+            ]
+        );
+    }
+
+    #[test]
+    fn enums_serialize_as_variant_names() {
+        assert_eq!(
+            serde_json::to_string(&FindingSeverity::Critical).unwrap(),
+            "\"Critical\""
+        );
+        assert_eq!(
+            serde_json::to_string(&FindingCategory::KeyExchange).unwrap(),
+            "\"KeyExchange\""
+        );
+        assert_eq!(
+            serde_json::to_string(&PqStatus::PostQuantum).unwrap(),
+            "\"PostQuantum\""
+        );
+    }
+
+    #[test]
+    fn pq_readiness_defaults_to_unknown_and_not_safe() {
+        assert_eq!(
+            PqReadiness::default(),
+            PqReadiness {
+                key_exchange: PqStatus::Unknown,
+                key_exchange_detail: String::new(),
+                authentication: PqStatus::Unknown,
+                authentication_detail: String::new(),
+                pq_safe: false,
+            }
+        );
+        assert_eq!(
+            CryptoAssessment::default(),
+            CryptoAssessment {
+                findings: Vec::new(),
+                pq: PqReadiness::default(),
+            }
+        );
+    }
+
+    #[test]
+    fn old_tls_check_result_json_deserializes_with_defaults() {
+        let json = r#"{
+            "host": "example.com", "port": 443,
+            "cipher": {"name": "TLS_AES_256_GCM_SHA384", "bits": 256, "protocol": "TLSv1.3"},
+            "cert_chain": [{
+                "common_name": "example.com", "sans": [], "not_before": "", "not_after": "",
+                "issuer": "CA", "signature_algorithm": "sha256WithRSAEncryption",
+                "public_key_bits": 2048, "serial_number": "01",
+                "sha1_fingerprint": "", "sha256_fingerprint": ""
+            }],
+            "version_support": [], "cipher_scan": [], "validation": null
+        }"#;
+        let result: TlsCheckResult = serde_json::from_str(json).unwrap();
+        assert_eq!(result.key_exchange_group, None);
+        assert!(result.pq_group_probes.is_empty());
+        assert_eq!(result.assessment, CryptoAssessment::default());
+        assert_eq!(result.cert_chain[0].public_key_algorithm, "");
+    }
+
+    #[test]
+    fn assessment_round_trips_through_json_with_snake_case_fields() {
+        let assessment = CryptoAssessment {
+            findings: vec![SecurityFinding {
+                code: "NO_TLS13".to_string(),
+                severity: FindingSeverity::Warning,
+                category: FindingCategory::Protocol,
+                subject: "TLS 1.3".to_string(),
+                message: "m".to_string(),
+            }],
+            pq: PqReadiness {
+                key_exchange: PqStatus::Hybrid,
+                key_exchange_detail: "d".to_string(),
+                authentication: PqStatus::Vulnerable,
+                authentication_detail: "a".to_string(),
+                pq_safe: false,
+            },
+        };
+        let json = serde_json::to_value(&assessment).unwrap();
+        assert_eq!(json["pq"]["key_exchange_detail"], "d");
+        assert_eq!(json["pq"]["pq_safe"], false);
+        assert_eq!(json["findings"][0]["severity"], "Warning");
+        let back: CryptoAssessment = serde_json::from_value(json).unwrap();
+        assert_eq!(back, assessment);
+    }
 }

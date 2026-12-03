@@ -1,12 +1,33 @@
 use anyhow::{Context, Result};
-use openssl::ssl::{SslCipherRef, SslConnector, SslMethod, SslRef, SslVerifyMode, SslVersion};
+use foreign_types::ForeignTypeRef;
+use openssl::ssl::{
+    SslCipherRef, SslConnector, SslConnectorBuilder, SslMethod, SslRef, SslVerifyMode, SslVersion,
+};
+use std::ffi::CStr;
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
+use crate::assessment::assess;
 use crate::validation::validate_peer_cert;
 use crate::x509_utils::{collect_peer_chain_report, x509_to_cert_details, x509_to_pem_string};
-use crate::{CipherInfo, TlsCheckResult, TlsCipherScanResult, TlsVersionProbeResult};
+use crate::{
+    CipherInfo, KeyExchangeGroupProbe, TlsCheckResult, TlsCipherScanResult, TlsVersionProbeResult,
+};
+
+/// Cipher list for version probes (TLS <= 1.2): every suite OpenSSL can speak,
+/// including NULL and anonymous ones, at security level 0 (EPV-ADR-003).
+const PROBE_CIPHER_LIST: &str = "ALL:COMPLEMENTOFALL:@SECLEVEL=0";
+
+/// ML-KEM groups probed one at a time by the full scan (EPV-ADR-001).
+const PQ_GROUPS: [&str; 6] = [
+    "X25519MLKEM768",
+    "SecP256r1MLKEM768",
+    "SecP384r1MLKEM1024",
+    "MLKEM512",
+    "MLKEM768",
+    "MLKEM1024",
+];
 
 const TLS10_TLS11_CIPHERS: &[&str] = &[
     "ECDHE-ECDSA-AES256-SHA",
@@ -20,6 +41,24 @@ const TLS10_TLS11_CIPHERS: &[&str] = &[
     "AES256-SHA",
     "AES128-SHA",
     "DES-CBC3-SHA",
+    // Weak suites a server may still accept; the locally-testable filter drops
+    // what the vendored OpenSSL was built without.
+    "RC4-SHA",
+    "RC4-MD5",
+    "ECDHE-RSA-RC4-SHA",
+    "ECDHE-ECDSA-RC4-SHA",
+    "DES-CBC-SHA",
+    "EDH-RSA-DES-CBC-SHA",
+    "EDH-RSA-DES-CBC3-SHA",
+    "ECDHE-RSA-DES-CBC3-SHA",
+    "IDEA-CBC-SHA",
+    "SEED-SHA",
+    "NULL-SHA",
+    "NULL-MD5",
+    "EXP-RC4-MD5",
+    "EXP-DES-CBC-SHA",
+    "ADH-AES128-SHA",
+    "AECDH-AES128-SHA",
 ];
 
 const TLS12_CIPHERS: &[&str] = &[
@@ -49,6 +88,25 @@ const TLS12_CIPHERS: &[&str] = &[
     "AES256-SHA",
     "AES128-SHA",
     "DES-CBC3-SHA",
+    // Weak suites a server may still accept (see TLS10_TLS11_CIPHERS).
+    "RC4-SHA",
+    "RC4-MD5",
+    "ECDHE-RSA-RC4-SHA",
+    "ECDHE-ECDSA-RC4-SHA",
+    "DES-CBC-SHA",
+    "EDH-RSA-DES-CBC-SHA",
+    "EDH-RSA-DES-CBC3-SHA",
+    "ECDHE-RSA-DES-CBC3-SHA",
+    "IDEA-CBC-SHA",
+    "SEED-SHA",
+    "NULL-SHA",
+    "NULL-MD5",
+    "NULL-SHA256",
+    "EXP-RC4-MD5",
+    "EXP-DES-CBC-SHA",
+    "ADH-AES128-SHA",
+    "ADH-AES256-GCM-SHA384",
+    "AECDH-AES128-SHA",
 ];
 
 const TLS13_CIPHERS: &[&str] = &[
@@ -69,23 +127,15 @@ struct ProtocolScanProfile {
 
 /// Perform a TLS handshake with specified version constraints.
 /// Returns the SSL stream on success.
+///
+/// This is the default handshake: library defaults, so what it negotiates is
+/// what a normal client on the same OpenSSL gets. Probes use `probe_builder`.
 pub fn perform_tls_handshake(
     host: &str,
     port: u16,
     min_version: Option<SslVersion>,
     max_version: Option<SslVersion>,
     verify: bool,
-) -> Result<openssl::ssl::SslStream<TcpStream>> {
-    perform_tls_handshake_with_cipher_override(host, port, min_version, max_version, verify, None)
-}
-
-fn perform_tls_handshake_with_cipher_override(
-    host: &str,
-    port: u16,
-    min_version: Option<SslVersion>,
-    max_version: Option<SslVersion>,
-    verify: bool,
-    cipher_override: Option<(&str, bool)>,
 ) -> Result<openssl::ssl::SslStream<TcpStream>> {
     let mut builder =
         SslConnector::builder(SslMethod::tls()).context("Failed to create SSL connector")?;
@@ -105,18 +155,31 @@ fn perform_tls_handshake_with_cipher_override(
             .context("Failed to set max TLS version")?;
     }
 
-    if let Some((cipher, is_tls13)) = cipher_override {
-        if is_tls13 {
-            builder
-                .set_ciphersuites(cipher)
-                .context("Failed to set TLS 1.3 cipher suite")?;
-        } else {
-            builder
-                .set_cipher_list(cipher)
-                .context("Failed to set TLS cipher suite")?;
-        }
-    }
+    handshake(host, port, builder)
+}
 
+/// A connector for probe handshakes: no verification, security level 0 so legacy
+/// protocols and weak suites are reachable, pinned to a single protocol version
+/// (EPV-ADR-003). No application data is ever sent.
+fn probe_builder(version: SslVersion) -> Result<SslConnectorBuilder> {
+    let mut builder =
+        SslConnector::builder(SslMethod::tls()).context("Failed to create SSL connector")?;
+    builder.set_verify(SslVerifyMode::NONE);
+    builder.set_security_level(0);
+    builder
+        .set_min_proto_version(Some(version))
+        .context("Failed to set min TLS version")?;
+    builder
+        .set_max_proto_version(Some(version))
+        .context("Failed to set max TLS version")?;
+    Ok(builder)
+}
+
+fn handshake(
+    host: &str,
+    port: u16,
+    builder: SslConnectorBuilder,
+) -> Result<openssl::ssl::SslStream<TcpStream>> {
     let connector = builder.build();
 
     let addr = socket_addr_target(host, port);
@@ -151,23 +214,43 @@ fn socket_addr_target(host: &str, port: u16) -> String {
 }
 
 /// Probe which TLS versions the server supports.
+///
+/// Runs at security level 0 with a permissive cipher list so TLS 1.0/1.1 and weak
+/// suites are detected rather than refused by this client (EPV-ADR-003).
 pub fn probe_tls_versions(host: &str, port: u16) -> Vec<TlsVersionProbeResult> {
     let mut results = Vec::new();
     for profile in protocol_scan_profiles() {
-        let supported = perform_tls_handshake(
-            host,
-            port,
-            Some(profile.version),
-            Some(profile.version),
-            false,
-        )
-        .is_ok();
+        let supported = probe_builder(profile.version)
+            .and_then(|mut builder| {
+                builder
+                    .set_cipher_list(PROBE_CIPHER_LIST)
+                    .context("Failed to set probe cipher list")?;
+                handshake(host, port, builder)
+            })
+            .is_ok();
         results.push(TlsVersionProbeResult {
             label: profile.label.to_string(),
             supported,
         });
     }
     results
+}
+
+/// Probe each ML-KEM key exchange group alone, in a TLS 1.3-pinned handshake.
+///
+/// A group the vendored OpenSSL does not know is omitted from the result.
+pub fn probe_pq_groups(host: &str, port: u16) -> Vec<KeyExchangeGroupProbe> {
+    PQ_GROUPS
+        .iter()
+        .filter_map(|group| {
+            let mut builder = probe_builder(SslVersion::TLS1_3).ok()?;
+            builder.set_groups_list(group).ok()?;
+            Some(KeyExchangeGroupProbe {
+                group: (*group).to_string(),
+                supported: handshake(host, port, builder).is_ok(),
+            })
+        })
+        .collect()
 }
 
 /// Connect to a TLS endpoint, extract cipher/cert/version info, and optionally validate.
@@ -182,21 +265,47 @@ pub fn connect_and_check(
     let ssl_stream = perform_tls_handshake(host, port, None, None, false)
         .context("Failed to connect to endpoint")?;
 
-    let mut result = check_result_from_tls_stream(&ssl_stream, host, port, verify)?;
+    let mut result = build_result_from_tls_stream(&ssl_stream, host, port, verify)?;
 
     let version_support = probe_tls_versions(host, port);
-    let cipher_scan = if full_scan {
-        probe_protocol_cipher_support(host, port, &version_support)
+    let (cipher_scan, pq_group_probes) = if full_scan {
+        let tls13_supported = version_support
+            .iter()
+            .any(|probe| probe.label == "TLS 1.3" && probe.supported);
+        (
+            probe_protocol_cipher_support(host, port, &version_support),
+            if tls13_supported {
+                probe_pq_groups(host, port)
+            } else {
+                Vec::new()
+            },
+        )
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
     result.version_support = version_support;
     result.cipher_scan = cipher_scan;
+    result.pq_group_probes = pq_group_probes;
+    result.assessment = assess(&result);
     Ok(result)
 }
 
-/// Extract certificate and negotiated-cipher details from an established TLS stream.
+/// Extract certificate and negotiated-cipher details from an established TLS
+/// stream and assess them. For protocols with no probes (SMTP, SQL Server) this is
+/// the complete result.
 pub(crate) fn check_result_from_tls_stream<S: Read + Write>(
+    ssl_stream: &openssl::ssl::SslStream<S>,
+    host: &str,
+    port: u16,
+    verify: bool,
+) -> Result<TlsCheckResult> {
+    let mut result = build_result_from_tls_stream(ssl_stream, host, port, verify)?;
+    result.assessment = assess(&result);
+    Ok(result)
+}
+
+/// The raw facts of a handshake, with probe fields empty and no assessment.
+fn build_result_from_tls_stream<S: Read + Write>(
     ssl_stream: &openssl::ssl::SslStream<S>,
     host: &str,
     port: u16,
@@ -233,6 +342,9 @@ pub(crate) fn check_result_from_tls_stream<S: Read + Write>(
         cipher_scan: Vec::new(),
         validation,
         chain_sent_out_of_order: peer_chain.sent_out_of_order,
+        key_exchange_group: negotiated_group(ssl),
+        pq_group_probes: Vec::new(),
+        assessment: Default::default(),
     })
 }
 
@@ -265,6 +377,19 @@ fn protocol_scan_profiles() -> Vec<ProtocolScanProfile> {
     ]
 }
 
+/// The key exchange group the handshake negotiated (`SSL_get0_group_name`), or
+/// `None` when OpenSSL reports none, as with static RSA key exchange.
+fn negotiated_group(ssl: &SslRef) -> Option<String> {
+    // SAFETY: `ssl.as_ptr()` is a valid `SSL*` for the lifetime of `ssl`.
+    // `SSL_get0_group_name` only reads the session and returns either NULL or a
+    // NUL-terminated string owned by OpenSSL that lives at least as long as the
+    // group table; it is copied into an owned `String` before the borrow ends.
+    unsafe {
+        let name = openssl_sys::SSL_get0_group_name(ssl.as_ptr());
+        (!name.is_null()).then(|| CStr::from_ptr(name).to_string_lossy().into_owned())
+    }
+}
+
 fn current_cipher_info(ssl: &SslRef) -> CipherInfo {
     if let Some(current) = ssl.current_cipher() {
         cipher_info_from_ref(ssl, current)
@@ -290,27 +415,30 @@ fn cipher_info_from_ref(ssl: &SslRef, cipher: &SslCipherRef) -> CipherInfo {
     }
 }
 
-fn locally_testable_cipher_count(ciphers: &[&str], is_tls13: bool) -> usize {
+/// The suites in `ciphers` this OpenSSL build can load, at security level 0 so
+/// weak suites are judged by what the build contains rather than by the default
+/// security level.
+fn locally_testable_ciphers(ciphers: &[&'static str], is_tls13: bool) -> Vec<&'static str> {
+    let Ok(mut builder) = SslConnector::builder(SslMethod::tls()) else {
+        return Vec::new();
+    };
+    builder.set_security_level(0);
+
     ciphers
         .iter()
         .copied()
-        .filter(|cipher| cipher_is_locally_supported(cipher, is_tls13))
-        .count()
+        .filter(|cipher| {
+            if is_tls13 {
+                builder.set_ciphersuites(cipher).is_ok()
+            } else {
+                builder.set_cipher_list(cipher).is_ok()
+            }
+        })
+        .collect()
 }
 
-fn cipher_is_locally_supported(cipher: &str, is_tls13: bool) -> bool {
-    let Ok(mut builder) = SslConnector::builder(SslMethod::tls()) else {
-        return false;
-    };
-
-    if is_tls13 {
-        builder.set_ciphersuites(cipher).is_ok()
-    } else {
-        builder.set_cipher_list(cipher).is_ok()
-    }
-}
-
-fn probe_protocol_cipher_support(
+/// Test each locally-loadable suite per protocol the server supports.
+pub fn probe_protocol_cipher_support(
     host: &str,
     port: u16,
     version_support: &[TlsVersionProbeResult],
@@ -318,7 +446,7 @@ fn probe_protocol_cipher_support(
     let mut results = Vec::new();
 
     for profile in protocol_scan_profiles() {
-        let tested_cipher_count = locally_testable_cipher_count(profile.ciphers, profile.is_tls13);
+        let testable = locally_testable_ciphers(profile.ciphers, profile.is_tls13);
         let protocol_supported = version_support
             .iter()
             .find(|probe| probe.label == profile.label)
@@ -327,19 +455,19 @@ fn probe_protocol_cipher_support(
 
         let mut supported_ciphers = Vec::new();
         if protocol_supported {
-            for cipher in profile.ciphers {
-                if !cipher_is_locally_supported(cipher, profile.is_tls13) {
-                    continue;
-                }
-
-                let handshake = perform_tls_handshake_with_cipher_override(
-                    host,
-                    port,
-                    Some(profile.version),
-                    Some(profile.version),
-                    false,
-                    Some((cipher, profile.is_tls13)),
-                );
+            for cipher in &testable {
+                let handshake = probe_builder(profile.version).and_then(|mut builder| {
+                    if profile.is_tls13 {
+                        builder
+                            .set_ciphersuites(cipher)
+                            .context("Failed to set TLS 1.3 cipher suite")?;
+                    } else {
+                        builder
+                            .set_cipher_list(cipher)
+                            .context("Failed to set TLS cipher suite")?;
+                    }
+                    handshake(host, port, builder)
+                });
 
                 if let Ok(ssl_stream) = handshake {
                     supported_ciphers.push(current_cipher_info(ssl_stream.ssl()));
@@ -349,7 +477,7 @@ fn probe_protocol_cipher_support(
 
         results.push(TlsCipherScanResult {
             protocol: profile.label.to_string(),
-            tested_cipher_count,
+            tested_cipher_count: testable.len(),
             supported_ciphers,
         });
     }

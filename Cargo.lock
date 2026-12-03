@@ -3705,8 +3705,10 @@ name = "ssl-toolbox-core"
 version = "2.1.4"
 dependencies = [
  "anyhow",
+ "foreign-types 0.3.2",
  "openssl",
  "openssl-probe",
+ "openssl-sys",
  "serde",
  "serde_json",
 ]

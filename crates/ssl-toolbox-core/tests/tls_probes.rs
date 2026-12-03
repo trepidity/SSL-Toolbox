@@ -1,0 +1,414 @@
+//! Loopback integration tests for the probe handshakes (EPV-SPEC-001 V-2).
+//!
+//! Every server here listens on 127.0.0.1 only; nothing leaves the machine.
+
+use openssl::asn1::Asn1Time;
+use openssl::bn::{BigNum, MsbOption};
+use openssl::dh::Dh;
+use openssl::hash::MessageDigest;
+use openssl::nid::Nid;
+use openssl::pkey::{PKey, Private};
+use openssl::rsa::Rsa;
+use openssl::ssl::{Ssl, SslContext, SslContextBuilder, SslMethod, SslVersion};
+use openssl::x509::{X509, X509NameBuilder};
+use ssl_toolbox_core::smtp::connect_and_check_smtp;
+use ssl_toolbox_core::tls::{
+    connect_and_check, probe_pq_groups, probe_protocol_cipher_support, probe_tls_versions,
+};
+use ssl_toolbox_core::{FindingSeverity, PqStatus, TlsVersionProbeResult};
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+const HOST: &str = "127.0.0.1";
+const HYBRID_GROUP: &str = "X25519MLKEM768";
+
+fn self_signed_rsa() -> (X509, PKey<Private>) {
+    let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+    let mut name = X509NameBuilder::new().unwrap();
+    name.append_entry_by_nid(Nid::COMMONNAME, "localhost")
+        .unwrap();
+    let name = name.build();
+    let mut serial = BigNum::new().unwrap();
+    serial.rand(64, MsbOption::MAYBE_ZERO, false).unwrap();
+    let mut builder = X509::builder().unwrap();
+    builder.set_version(2).unwrap();
+    builder
+        .set_serial_number(&serial.to_asn1_integer().unwrap())
+        .unwrap();
+    builder.set_subject_name(&name).unwrap();
+    builder.set_issuer_name(&name).unwrap();
+    builder.set_pubkey(&key).unwrap();
+    builder
+        .set_not_before(Asn1Time::days_from_now(0).unwrap().as_ref())
+        .unwrap();
+    builder
+        .set_not_after(Asn1Time::days_from_now(1).unwrap().as_ref())
+        .unwrap();
+    builder.sign(&key, MessageDigest::sha256()).unwrap();
+    (builder.build(), key)
+}
+
+/// A TLS server on an ephemeral loopback port. It completes (or fails) each
+/// handshake and closes the connection; it never sends application data.
+struct TestServer {
+    port: u16,
+    stop: Arc<AtomicBool>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl TestServer {
+    fn start(configure: impl FnOnce(&mut SslContextBuilder)) -> Self {
+        let (cert, key) = self_signed_rsa();
+        let mut builder = SslContext::builder(SslMethod::tls_server()).unwrap();
+        builder.set_certificate(&cert).unwrap();
+        builder.set_private_key(&key).unwrap();
+        configure(&mut builder);
+        let ctx = builder.build();
+        Self::serve(move |stream| {
+            let ssl = Ssl::new(&ctx).unwrap();
+            let _ = ssl.accept(stream);
+        })
+    }
+
+    fn serve(handler: impl Fn(TcpStream) + Send + 'static) -> Self {
+        let listener = TcpListener::bind((HOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread_stop = Arc::clone(&stop);
+        let handle = std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                if thread_stop.load(Ordering::SeqCst) {
+                    break;
+                }
+                if let Ok(stream) = stream {
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(5)))
+                        .unwrap();
+                    handler(stream);
+                }
+            }
+        });
+        TestServer {
+            port,
+            stop,
+            handle: Some(handle),
+        }
+    }
+}
+
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        // Unblock the accept loop so the thread can observe the stop flag.
+        let _ = TcpStream::connect((HOST, self.port));
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn legacy_level0(builder: &mut SslContextBuilder, version: SslVersion, ciphers: &str) {
+    builder.set_security_level(0);
+    builder.set_min_proto_version(Some(version)).unwrap();
+    builder.set_max_proto_version(Some(version)).unwrap();
+    builder.set_cipher_list(ciphers).unwrap();
+}
+
+fn version_pairs(results: &[TlsVersionProbeResult]) -> Vec<(&str, bool)> {
+    results
+        .iter()
+        .map(|probe| (probe.label.as_str(), probe.supported))
+        .collect()
+}
+
+/// EPV-REQ-001 AC-3.
+#[test]
+fn version_probe_reports_tls10_only_server_as_tls10_supported() {
+    let server = TestServer::start(|b| legacy_level0(b, SslVersion::TLS1, "ALL:@SECLEVEL=0"));
+
+    let results = probe_tls_versions(HOST, server.port);
+
+    assert_eq!(
+        version_pairs(&results),
+        vec![
+            ("TLS 1.0", true),
+            ("TLS 1.1", false),
+            ("TLS 1.2", false),
+            ("TLS 1.3", false),
+        ]
+    );
+}
+
+#[test]
+fn version_probe_reports_tls11_only_server() {
+    let server = TestServer::start(|b| legacy_level0(b, SslVersion::TLS1_1, "ALL:@SECLEVEL=0"));
+
+    let results = probe_tls_versions(HOST, server.port);
+
+    assert_eq!(
+        version_pairs(&results),
+        vec![
+            ("TLS 1.0", false),
+            ("TLS 1.1", true),
+            ("TLS 1.2", false),
+            ("TLS 1.3", false),
+        ]
+    );
+}
+
+#[test]
+fn cipher_scan_finds_the_suite_a_tls10_server_accepts() {
+    let server =
+        TestServer::start(|b| legacy_level0(b, SslVersion::TLS1, "AES128-SHA:@SECLEVEL=0"));
+    let versions = probe_tls_versions(HOST, server.port);
+
+    let scan = probe_protocol_cipher_support(HOST, server.port, &versions);
+
+    let found: Vec<(&str, Vec<&str>)> = scan
+        .iter()
+        .map(|entry| {
+            (
+                entry.protocol.as_str(),
+                entry
+                    .supported_ciphers
+                    .iter()
+                    .map(|cipher| cipher.name.as_str())
+                    .collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        vec![
+            ("TLS 1.0", vec!["TLS_RSA_WITH_AES_128_CBC_SHA"]),
+            ("TLS 1.1", vec![]),
+            ("TLS 1.2", vec![]),
+            ("TLS 1.3", vec![]),
+        ]
+    );
+}
+
+/// EPV-REQ-001 FR-4: suites the default connector list and security level reject
+/// (NULL encryption, anonymous key exchange) are found.
+///
+/// The vendored OpenSSL 3.5.5 is built without RC4, DES, 3DES, IDEA and SEED, so
+/// those suites are unavailable locally (ARCHITECTURE.md §13); NULL and anonymous
+/// suites are the weak suites it can speak.
+#[test]
+fn cipher_scan_finds_null_and_anonymous_suites() {
+    let server = TestServer::start(|b| {
+        legacy_level0(b, SslVersion::TLS1_2, "NULL-SHA:ADH-AES128-SHA:@SECLEVEL=0");
+        // Anonymous DH needs server-side DH parameters.
+        b.set_tmp_dh(&Dh::get_2048_256().unwrap()).unwrap();
+    });
+    let versions = probe_tls_versions(HOST, server.port);
+
+    let scan = probe_protocol_cipher_support(HOST, server.port, &versions);
+
+    let tls12 = scan
+        .iter()
+        .find(|entry| entry.protocol == "TLS 1.2")
+        .unwrap();
+    let found: Vec<(&str, i32)> = tls12
+        .supported_ciphers
+        .iter()
+        .map(|cipher| (cipher.name.as_str(), cipher.bits))
+        .collect();
+    assert_eq!(
+        found,
+        vec![
+            ("TLS_RSA_WITH_NULL_SHA", 0),
+            ("TLS_DH_anon_WITH_AES_128_CBC_SHA", 128),
+        ]
+    );
+}
+
+const PQ_GROUPS_IN_ORDER: [&str; 6] = [
+    "X25519MLKEM768",
+    "SecP256r1MLKEM768",
+    "SecP384r1MLKEM1024",
+    "MLKEM512",
+    "MLKEM768",
+    "MLKEM1024",
+];
+
+fn tls13_with_groups(builder: &mut SslContextBuilder, groups: &str) {
+    builder
+        .set_min_proto_version(Some(SslVersion::TLS1_3))
+        .unwrap();
+    builder.set_groups_list(groups).unwrap();
+}
+
+/// EPV-REQ-002 AC-5.
+#[test]
+fn group_probe_reports_only_the_group_the_tls13_server_accepts() {
+    let server = TestServer::start(|b| tls13_with_groups(b, HYBRID_GROUP));
+
+    let probes = probe_pq_groups(HOST, server.port);
+
+    let observed: Vec<(&str, bool)> = probes
+        .iter()
+        .map(|probe| (probe.group.as_str(), probe.supported))
+        .collect();
+    assert_eq!(
+        observed,
+        PQ_GROUPS_IN_ORDER
+            .iter()
+            .map(|group| (*group, *group == HYBRID_GROUP))
+            .collect::<Vec<_>>()
+    );
+}
+
+/// EPV-REQ-002 AC-5 (negotiated group and full-scan probes together).
+#[test]
+fn full_scan_reports_negotiated_hybrid_group_and_pq_readiness() {
+    let server = TestServer::start(|b| tls13_with_groups(b, HYBRID_GROUP));
+
+    let result = connect_and_check(HOST, server.port, false, true).unwrap();
+
+    assert_eq!(result.key_exchange_group.as_deref(), Some(HYBRID_GROUP));
+    let probes: Vec<(&str, bool)> = result
+        .pq_group_probes
+        .iter()
+        .map(|probe| (probe.group.as_str(), probe.supported))
+        .collect();
+    assert_eq!(
+        probes,
+        PQ_GROUPS_IN_ORDER
+            .iter()
+            .map(|group| (*group, *group == HYBRID_GROUP))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        version_pairs(&result.version_support),
+        vec![
+            ("TLS 1.0", false),
+            ("TLS 1.1", false),
+            ("TLS 1.2", false),
+            ("TLS 1.3", true),
+        ]
+    );
+    assert_eq!(result.assessment.pq.key_exchange, PqStatus::Hybrid);
+    assert_eq!(result.assessment.pq.key_exchange_detail, HYBRID_GROUP);
+    // The self-signed RSA leaf keeps the endpoint from being PQ-safe.
+    assert_eq!(result.assessment.pq.authentication, PqStatus::Vulnerable);
+    assert!(!result.assessment.pq.pq_safe);
+    let codes: Vec<(&str, FindingSeverity)> = result
+        .assessment
+        .findings
+        .iter()
+        .map(|finding| (finding.code.as_str(), finding.severity))
+        .collect();
+    assert_eq!(
+        codes,
+        vec![
+            ("RSA_EC_CERTIFICATE_KEY", FindingSeverity::Critical),
+            ("PQ_KEY_EXCHANGE", FindingSeverity::Info),
+        ]
+    );
+}
+
+#[test]
+fn quick_check_records_group_but_runs_no_group_probes() {
+    let server = TestServer::start(|b| tls13_with_groups(b, HYBRID_GROUP));
+
+    let result = connect_and_check(HOST, server.port, false, false).unwrap();
+
+    assert_eq!(result.key_exchange_group.as_deref(), Some(HYBRID_GROUP));
+    assert!(result.pq_group_probes.is_empty());
+    assert_eq!(result.assessment.pq.key_exchange, PqStatus::Hybrid);
+}
+
+#[test]
+fn classical_only_tls13_server_is_vulnerable_and_probes_find_no_pq_group() {
+    let server = TestServer::start(|b| tls13_with_groups(b, "x25519"));
+
+    let result = connect_and_check(HOST, server.port, false, true).unwrap();
+
+    assert_eq!(result.key_exchange_group.as_deref(), Some("x25519"));
+    assert!(result.pq_group_probes.iter().all(|probe| !probe.supported));
+    assert_eq!(result.pq_group_probes.len(), PQ_GROUPS_IN_ORDER.len());
+    assert_eq!(result.assessment.pq.key_exchange, PqStatus::Vulnerable);
+    let classical: Vec<&str> = result
+        .assessment
+        .findings
+        .iter()
+        .filter(|finding| finding.code == "CLASSICAL_KEY_EXCHANGE")
+        .map(|finding| finding.subject.as_str())
+        .collect();
+    assert_eq!(classical, vec!["x25519"]);
+}
+
+#[test]
+fn tls12_server_without_tls13_gets_no_group_probes() {
+    let server = TestServer::start(|b| {
+        b.set_max_proto_version(Some(SslVersion::TLS1_2)).unwrap();
+    });
+
+    let result = connect_and_check(HOST, server.port, false, true).unwrap();
+
+    assert!(result.pq_group_probes.is_empty());
+    assert!(
+        result
+            .assessment
+            .findings
+            .iter()
+            .any(|finding| finding.code == "NO_TLS13")
+    );
+}
+
+/// Static RSA key exchange negotiates no group: `SSL_get0_group_name` is NULL.
+#[test]
+fn static_rsa_key_exchange_has_no_group() {
+    let server = TestServer::start(|b| {
+        b.set_min_proto_version(Some(SslVersion::TLS1_2)).unwrap();
+        b.set_max_proto_version(Some(SslVersion::TLS1_2)).unwrap();
+        b.set_cipher_list("AES128-SHA").unwrap();
+    });
+
+    let result = connect_and_check(HOST, server.port, false, false).unwrap();
+
+    assert_eq!(result.key_exchange_group, None);
+    assert_eq!(result.cipher.name, "TLS_RSA_WITH_AES_128_CBC_SHA");
+    assert_eq!(result.assessment.pq.key_exchange, PqStatus::Vulnerable);
+    assert_eq!(
+        result.assessment.pq.key_exchange_detail,
+        "none (RSA key exchange)"
+    );
+}
+
+/// EPV-SPEC-001 "SMTP result": standard cipher name and the negotiated group.
+#[test]
+fn smtp_result_uses_standard_cipher_name_and_records_group() {
+    let (cert, key) = self_signed_rsa();
+    let mut builder = SslContext::builder(SslMethod::tls_server()).unwrap();
+    builder.set_certificate(&cert).unwrap();
+    builder.set_private_key(&key).unwrap();
+    tls13_with_groups(&mut builder, HYBRID_GROUP);
+    let ctx = builder.build();
+    let server = TestServer::serve(move |stream| {
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut writer = stream.try_clone().unwrap();
+        let mut line = String::new();
+        writer.write_all(b"220 test ESMTP\r\n").unwrap();
+        reader.read_line(&mut line).unwrap(); // EHLO
+        writer.write_all(b"250-test\r\n250 STARTTLS\r\n").unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap(); // STARTTLS
+        writer.write_all(b"220 go ahead\r\n").unwrap();
+        let ssl = Ssl::new(&ctx).unwrap();
+        let _ = ssl.accept(stream);
+    });
+
+    let result = connect_and_check_smtp(HOST, server.port, false).unwrap();
+
+    assert_eq!(result.cipher.name, "TLS_AES_256_GCM_SHA384");
+    assert_eq!(result.cipher.protocol, "TLSv1.3");
+    assert_eq!(result.key_exchange_group.as_deref(), Some(HYBRID_GROUP));
+    assert_eq!(result.assessment.pq.key_exchange, PqStatus::Hybrid);
+    assert!(result.pq_group_probes.is_empty());
+}

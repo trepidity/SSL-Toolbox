@@ -69,6 +69,157 @@ fn extract_public_key_bits(cert: &X509Ref) -> u32 {
     cert.public_key().map(|key| key.bits()).unwrap_or(0)
 }
 
+/// Subject public key algorithm of a certificate, named per EPV-SPEC-001.
+///
+/// Read from the SubjectPublicKeyInfo algorithm OID in the certificate DER, so it
+/// covers key types (ML-DSA, SLH-DSA) that `PKey::id` does not name.
+fn extract_public_key_algorithm(cert: &X509Ref) -> String {
+    cert.to_der()
+        .ok()
+        .and_then(|der| spki_algorithm_oid(&der))
+        .map(|oid| public_key_algorithm_from_oid(&oid))
+        .unwrap_or_else(|| "Unknown".to_string())
+}
+
+const SLH_DSA_PARAMETER_SETS: [&str; 12] = [
+    "SHA2-128s",
+    "SHA2-128f",
+    "SHA2-192s",
+    "SHA2-192f",
+    "SHA2-256s",
+    "SHA2-256f",
+    "SHAKE-128s",
+    "SHAKE-128f",
+    "SHAKE-192s",
+    "SHAKE-192f",
+    "SHAKE-256s",
+    "SHAKE-256f",
+];
+
+/// Name for a SubjectPublicKeyInfo algorithm OID (dotted form).
+fn public_key_algorithm_from_oid(oid: &str) -> String {
+    const NIST_SIG: &str = "2.16.840.1.101.3.4.3.";
+    match oid {
+        "1.2.840.113549.1.1.1" => return "RSA".to_string(),
+        "1.2.840.113549.1.1.10" => return "RSA-PSS".to_string(),
+        "1.2.840.10045.2.1" => return "EC".to_string(),
+        "1.3.101.112" => return "Ed25519".to_string(),
+        "1.3.101.113" => return "Ed448".to_string(),
+        "1.2.840.10040.4.1" => return "DSA".to_string(),
+        _ => {}
+    }
+    if let Some(arc) = oid
+        .strip_prefix(NIST_SIG)
+        .and_then(|arc| arc.parse::<usize>().ok())
+    {
+        match arc {
+            17 => return "ML-DSA-44".to_string(),
+            18 => return "ML-DSA-65".to_string(),
+            19 => return "ML-DSA-87".to_string(),
+            20..=31 => return format!("SLH-DSA-{}", SLH_DSA_PARAMETER_SETS[arc - 20]),
+            _ => {}
+        }
+    }
+    openssl::asn1::Asn1Object::from_str(oid)
+        .ok()
+        .map(|object| object.nid())
+        .filter(|nid| *nid != Nid::UNDEF)
+        .and_then(|nid| nid.short_name().ok())
+        .unwrap_or("Unknown")
+        .to_string()
+}
+
+/// One DER tag-length-value: `(tag, content, rest)`.
+fn der_read(data: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+    let (&tag, data) = data.split_first()?;
+    let (&first, data) = data.split_first()?;
+    let (len, data) = if first < 0x80 {
+        (usize::from(first), data)
+    } else {
+        let count = usize::from(first & 0x7f);
+        if count == 0 || count > 4 || data.len() < count {
+            return None;
+        }
+        let (len_bytes, data) = data.split_at(count);
+        let len = len_bytes
+            .iter()
+            .fold(0usize, |acc, byte| (acc << 8) | usize::from(*byte));
+        (len, data)
+    };
+    if data.len() < len {
+        return None;
+    }
+    let (content, rest) = data.split_at(len);
+    Some((tag, content, rest))
+}
+
+/// Dotted-decimal form of DER OBJECT IDENTIFIER content octets.
+fn der_oid_to_string(content: &[u8]) -> Option<String> {
+    let mut arcs = Vec::new();
+    let mut value: u64 = 0;
+    for byte in content {
+        value = value
+            .checked_mul(128)?
+            .checked_add(u64::from(byte & 0x7f))?;
+        if byte & 0x80 == 0 {
+            arcs.push(value);
+            value = 0;
+        }
+    }
+    if content.last()? & 0x80 != 0 {
+        return None;
+    }
+    let first = *arcs.first()?;
+    let (a, b) = match first {
+        0..=39 => (0, first),
+        40..=79 => (1, first - 40),
+        _ => (2, first - 80),
+    };
+    let mut parts = vec![a.to_string(), b.to_string()];
+    parts.extend(arcs[1..].iter().map(u64::to_string));
+    Some(parts.join("."))
+}
+
+/// The algorithm OID of a certificate's SubjectPublicKeyInfo, from its DER.
+///
+/// Certificate ::= SEQUENCE { tbsCertificate SEQUENCE { [0] version OPTIONAL,
+/// serial, signature, issuer, validity, subject, subjectPublicKeyInfo ... } ... }
+fn spki_algorithm_oid(der: &[u8]) -> Option<String> {
+    const TAG_SEQUENCE: u8 = 0x30;
+    const TAG_VERSION: u8 = 0xa0;
+    const TAG_OID: u8 = 0x06;
+
+    let (tag, certificate, _) = der_read(der)?;
+    if tag != TAG_SEQUENCE {
+        return None;
+    }
+    let (tag, mut tbs, _) = der_read(certificate)?;
+    if tag != TAG_SEQUENCE {
+        return None;
+    }
+    let (tag, _, rest) = der_read(tbs)?;
+    if tag == TAG_VERSION {
+        tbs = rest;
+    }
+    // serial, signature, issuer, validity, subject
+    for _ in 0..5 {
+        tbs = der_read(tbs)?.2;
+    }
+    let (tag, spki, _) = der_read(tbs)?;
+    if tag != TAG_SEQUENCE {
+        return None;
+    }
+    let (tag, algorithm, _) = der_read(spki)?;
+    if tag != TAG_SEQUENCE {
+        return None;
+    }
+    let (tag, oid, _) = der_read(algorithm)?;
+    if tag != TAG_OID {
+        return None;
+    }
+    der_oid_to_string(oid)
+}
+
 fn extract_serial_number(cert: &X509Ref) -> String {
     cert.serial_number()
         .to_bn()
@@ -106,6 +257,7 @@ pub fn x509_to_cert_details(cert: &X509Ref) -> CertDetails {
     let issuer_cn = extract_issuer_cn(cert);
     let signature_algorithm = extract_signature_algorithm(cert);
     let public_key_bits = extract_public_key_bits(cert);
+    let public_key_algorithm = extract_public_key_algorithm(cert);
     let serial_number = extract_serial_number(cert);
     let sha1_fingerprint = format_fingerprint(cert, MessageDigest::sha1());
     let sha256_fingerprint = format_fingerprint(cert, MessageDigest::sha256());
@@ -118,6 +270,7 @@ pub fn x509_to_cert_details(cert: &X509Ref) -> CertDetails {
         issuer: issuer_cn,
         signature_algorithm,
         public_key_bits,
+        public_key_algorithm,
         serial_number,
         sha1_fingerprint,
         sha256_fingerprint,
@@ -815,5 +968,122 @@ mod tests {
                 "Test Root".to_string()
             ]
         );
+    }
+    /// Self-signed certificate over an arbitrary key. `digest` is
+    /// `MessageDigest::null()` for keys that sign without a pre-hash (EdDSA, PQ).
+    fn self_signed_for_key(key: &PKey<openssl::pkey::Private>, digest: MessageDigest) -> X509 {
+        let mut name = X509NameBuilder::new().unwrap();
+        name.append_entry_by_nid(Nid::COMMONNAME, "key.example.com")
+            .unwrap();
+        let name = name.build();
+        let mut builder = openssl::x509::X509Builder::new().unwrap();
+        builder.set_version(2).unwrap();
+        builder.set_subject_name(&name).unwrap();
+        builder.set_issuer_name(&name).unwrap();
+        builder.set_pubkey(key).unwrap();
+        builder
+            .set_not_before(Asn1Time::days_from_now(0).unwrap().as_ref())
+            .unwrap();
+        builder
+            .set_not_after(Asn1Time::days_from_now(30).unwrap().as_ref())
+            .unwrap();
+        builder.sign(key, digest).unwrap();
+        builder.build()
+    }
+
+    /// Generate a key for an algorithm the openssl crate has no named constructor
+    /// for, by resolving its OID to a NID and running EVP keygen.
+    fn generate_key_by_oid(oid: &str) -> PKey<openssl::pkey::Private> {
+        let nid = openssl::asn1::Asn1Object::from_str(oid).unwrap().nid();
+        let mut ctx =
+            openssl::pkey_ctx::PkeyCtx::new_id(openssl::pkey::Id::from_raw(nid.as_raw())).unwrap();
+        ctx.keygen_init().unwrap();
+        ctx.keygen().unwrap()
+    }
+
+    #[test]
+    fn public_key_algorithm_rsa() {
+        let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+        let details = x509_to_cert_details(&self_signed_for_key(&key, MessageDigest::sha256()));
+        assert_eq!(details.public_key_algorithm, "RSA");
+        assert_eq!(details.public_key_bits, 2048);
+    }
+
+    #[test]
+    fn public_key_algorithm_ec() {
+        let group = openssl::ec::EcGroup::from_curve_name(Nid::X9_62_PRIME256V1).unwrap();
+        let key = PKey::from_ec_key(openssl::ec::EcKey::generate(&group).unwrap()).unwrap();
+        let details = x509_to_cert_details(&self_signed_for_key(&key, MessageDigest::sha256()));
+        assert_eq!(details.public_key_algorithm, "EC");
+        assert_eq!(details.public_key_bits, 256);
+    }
+
+    #[test]
+    fn public_key_algorithm_ed25519() {
+        let key = PKey::generate_ed25519().unwrap();
+        let details = x509_to_cert_details(&self_signed_for_key(&key, MessageDigest::null()));
+        assert_eq!(details.public_key_algorithm, "Ed25519");
+    }
+
+    #[test]
+    fn public_key_algorithm_ml_dsa_65() {
+        let key = generate_key_by_oid("2.16.840.1.101.3.4.3.18");
+        let details = x509_to_cert_details(&self_signed_for_key(&key, MessageDigest::null()));
+        assert_eq!(details.public_key_algorithm, "ML-DSA-65");
+    }
+
+    #[test]
+    fn public_key_algorithm_slh_dsa_sha2_128f() {
+        let key = generate_key_by_oid("2.16.840.1.101.3.4.3.21");
+        let details = x509_to_cert_details(&self_signed_for_key(&key, MessageDigest::null()));
+        assert_eq!(details.public_key_algorithm, "SLH-DSA-SHA2-128f");
+    }
+
+    #[test]
+    fn spki_algorithm_oid_names() {
+        let cases = [
+            ("1.2.840.113549.1.1.1", "RSA"),
+            ("1.2.840.113549.1.1.10", "RSA-PSS"),
+            ("1.2.840.10045.2.1", "EC"),
+            ("1.3.101.112", "Ed25519"),
+            ("1.3.101.113", "Ed448"),
+            ("1.2.840.10040.4.1", "DSA"),
+            ("2.16.840.1.101.3.4.3.17", "ML-DSA-44"),
+            ("2.16.840.1.101.3.4.3.18", "ML-DSA-65"),
+            ("2.16.840.1.101.3.4.3.19", "ML-DSA-87"),
+            ("2.16.840.1.101.3.4.3.20", "SLH-DSA-SHA2-128s"),
+            ("2.16.840.1.101.3.4.3.21", "SLH-DSA-SHA2-128f"),
+            ("2.16.840.1.101.3.4.3.22", "SLH-DSA-SHA2-192s"),
+            ("2.16.840.1.101.3.4.3.23", "SLH-DSA-SHA2-192f"),
+            ("2.16.840.1.101.3.4.3.24", "SLH-DSA-SHA2-256s"),
+            ("2.16.840.1.101.3.4.3.25", "SLH-DSA-SHA2-256f"),
+            ("2.16.840.1.101.3.4.3.26", "SLH-DSA-SHAKE-128s"),
+            ("2.16.840.1.101.3.4.3.27", "SLH-DSA-SHAKE-128f"),
+            ("2.16.840.1.101.3.4.3.28", "SLH-DSA-SHAKE-192s"),
+            ("2.16.840.1.101.3.4.3.29", "SLH-DSA-SHAKE-192f"),
+            ("2.16.840.1.101.3.4.3.30", "SLH-DSA-SHAKE-256s"),
+            ("2.16.840.1.101.3.4.3.31", "SLH-DSA-SHAKE-256f"),
+            // Not in the table: OpenSSL's short name for the OID.
+            ("1.3.101.110", "X25519"),
+            // Unregistered OID.
+            ("1.2.3.4.5.6", "Unknown"),
+        ];
+        for (oid, expected) in cases {
+            assert_eq!(public_key_algorithm_from_oid(oid), expected, "oid {oid}");
+        }
+    }
+
+    #[test]
+    fn spki_oid_is_read_from_certificate_der() {
+        let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+        let der = self_signed_for_key(&key, MessageDigest::sha256())
+            .to_der()
+            .unwrap();
+        assert_eq!(
+            spki_algorithm_oid(&der).as_deref(),
+            Some("1.2.840.113549.1.1.1")
+        );
+        assert_eq!(spki_algorithm_oid(&der[..10]), None);
+        assert_eq!(spki_algorithm_oid(&[]), None);
     }
 }

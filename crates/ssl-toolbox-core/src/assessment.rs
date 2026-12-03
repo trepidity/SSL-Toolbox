@@ -1,0 +1,1512 @@
+//! Weak-crypto, RSA/EC exposure and post-quantum readiness assessment
+//! (EPV-SPEC-001, EPV-ADR-005).
+//!
+//! `assess` is pure: it reads the raw facts already on a [`TlsCheckResult`] and
+//! returns a [`CryptoAssessment`]. Network code sets the facts; nothing here does
+//! I/O.
+
+use crate::{
+    CertDetails, CipherInfo, CryptoAssessment, FindingCategory, FindingSeverity,
+    KeyExchangeGroupProbe, PqReadiness, PqStatus, SecurityFinding, TlsCheckResult,
+};
+use std::cmp::Reverse;
+
+const LABEL_TLS10: &str = "TLS 1.0";
+const LABEL_TLS11: &str = "TLS 1.1";
+const LABEL_TLS13: &str = "TLS 1.3";
+
+/// Assess the weak-crypto and post-quantum posture of a TLS check result.
+///
+/// Findings are sorted by severity (descending), then category, then insertion
+/// order. Reads `cipher`, `version_support`, `cipher_scan`, `cert_chain`,
+/// `key_exchange_group` and `pq_group_probes`; ignores any existing `assessment`.
+pub fn assess(result: &TlsCheckResult) -> CryptoAssessment {
+    let mut findings = Vec::new();
+
+    protocol_findings(result, &mut findings);
+    cipher_findings(result, &mut findings);
+
+    let (key_exchange, key_exchange_detail) = key_exchange_status(result);
+    key_exchange_findings(result, key_exchange, &mut findings);
+
+    certificate_findings(&result.cert_chain, &mut findings);
+    let (authentication, authentication_detail) = authentication_status(&result.cert_chain);
+
+    // Stable sort: ties keep insertion order.
+    findings.sort_by_key(|finding| (Reverse(finding.severity), finding.category));
+
+    let pq_safe = matches!(key_exchange, PqStatus::Hybrid | PqStatus::PostQuantum)
+        && authentication == PqStatus::PostQuantum;
+
+    CryptoAssessment {
+        findings,
+        pq: PqReadiness {
+            key_exchange,
+            key_exchange_detail,
+            authentication,
+            authentication_detail,
+            pq_safe,
+        },
+    }
+}
+
+fn finding(
+    code: &str,
+    severity: FindingSeverity,
+    category: FindingCategory,
+    subject: impl Into<String>,
+    message: impl Into<String>,
+) -> SecurityFinding {
+    SecurityFinding {
+        code: code.to_string(),
+        severity,
+        category,
+        subject: subject.into(),
+        message: message.into(),
+    }
+}
+
+// ---- protocol ----
+
+fn protocol_supported(result: &TlsCheckResult, label: &str) -> bool {
+    result
+        .version_support
+        .iter()
+        .any(|probe| probe.label == label && probe.supported)
+}
+
+fn protocol_findings(result: &TlsCheckResult, findings: &mut Vec<SecurityFinding>) {
+    if result.version_support.is_empty() {
+        let legacy = match result.cipher.protocol.as_str() {
+            "SSLv3" => Some("SSLv3"),
+            "TLSv1" | "TLSv1.0" => Some(LABEL_TLS10),
+            "TLSv1.1" => Some(LABEL_TLS11),
+            _ => None,
+        };
+        if let Some(label) = legacy {
+            findings.push(legacy_protocol_finding(label));
+        }
+        if result.cipher.protocol != "TLSv1.3" {
+            findings.push(no_tls13_finding());
+        }
+        return;
+    }
+
+    for label in [LABEL_TLS10, LABEL_TLS11] {
+        if protocol_supported(result, label) {
+            findings.push(legacy_protocol_finding(label));
+        }
+    }
+    if !protocol_supported(result, LABEL_TLS13) {
+        findings.push(no_tls13_finding());
+    }
+}
+
+fn legacy_protocol_finding(label: &str) -> SecurityFinding {
+    finding(
+        "LEGACY_PROTOCOL",
+        FindingSeverity::Critical,
+        FindingCategory::Protocol,
+        label,
+        format!("{label} is deprecated and should be disabled."),
+    )
+}
+
+fn no_tls13_finding() -> SecurityFinding {
+    finding(
+        "NO_TLS13",
+        FindingSeverity::Warning,
+        FindingCategory::Protocol,
+        LABEL_TLS13,
+        "TLS 1.3 is not supported; post-quantum hybrid key exchange requires TLS 1.3.",
+    )
+}
+
+// ---- cipher suites ----
+
+/// A cipher-suite name split into upper-case tokens, so IANA
+/// (`TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA`) and OpenSSL (`ECDHE-RSA-AES128-SHA`)
+/// spellings are matched the same way.
+struct SuiteName {
+    upper: String,
+    tokens: Vec<String>,
+}
+
+impl SuiteName {
+    fn new(name: &str) -> Self {
+        let upper = name.to_ascii_uppercase();
+        let tokens = upper
+            .split(['_', '-'])
+            .filter(|token| !token.is_empty())
+            .map(str::to_string)
+            .collect();
+        Self { upper, tokens }
+    }
+
+    fn has_token(&self, wanted: &str) -> bool {
+        self.tokens.iter().any(|token| token == wanted)
+    }
+
+    fn is_iana(&self) -> bool {
+        self.upper.starts_with("TLS_")
+    }
+
+    /// TLS 1.3 suites (`TLS_AES_256_GCM_SHA384`) name no key exchange.
+    fn is_tls13(&self) -> bool {
+        self.is_iana() && !self.upper.contains("_WITH_")
+    }
+
+    fn is_aead(&self) -> bool {
+        self.upper.contains("GCM")
+            || self.upper.contains("CCM")
+            || self.upper.contains("CHACHA20-POLY1305")
+            || self.upper.contains("CHACHA20_POLY1305")
+    }
+
+    fn is_weak(&self, bits: i32) -> bool {
+        let export = self
+            .tokens
+            .iter()
+            .any(|token| token == "EXPORT" || is_exp_token(token));
+        let anonymous = self.has_token("ANON") || self.has_token("ADH") || self.has_token("AECDH");
+        let des = self.has_token("DES")
+            || self.has_token("DES40")
+            || self.has_token("3DES")
+            || self.upper.contains("DES-CBC3")
+            || self.upper.contains("DES_CBC3")
+            || self.upper.contains("DES_EDE")
+            || self.upper.contains("DES-EDE");
+        self.has_token("NULL")
+            || export
+            || anonymous
+            || self.has_token("RC4")
+            || des
+            || self.has_token("RC2")
+            || self.has_token("IDEA")
+            || self.has_token("MD5")
+            || bits < 128
+    }
+
+    fn lacks_forward_secrecy(&self) -> bool {
+        if self.is_iana() {
+            return self.upper.starts_with("TLS_RSA_WITH_");
+        }
+        !["ECDHE-", "DHE-", "EDH-", "ADH-", "AECDH-"]
+            .iter()
+            .any(|prefix| self.upper.starts_with(prefix))
+    }
+
+    fn truncated_tag(&self) -> bool {
+        self.upper.contains("CCM_8") || self.upper.contains("CCM8")
+    }
+
+    /// The key-exchange family named by a TLS <= 1.2 suite.
+    fn key_exchange_kind(&self) -> &'static str {
+        if self.is_iana() {
+            let kx = self
+                .upper
+                .trim_start_matches("TLS_")
+                .split("_WITH_")
+                .next()
+                .unwrap_or("");
+            if kx.starts_with("ECDHE") {
+                "ECDHE"
+            } else if kx.starts_with("ECDH") {
+                "ECDH"
+            } else if kx.starts_with("DH") {
+                "DHE"
+            } else {
+                "RSA"
+            }
+        } else if self.upper.starts_with("ECDHE-") || self.upper.starts_with("AECDH-") {
+            "ECDHE"
+        } else if self.upper.starts_with("ECDH-") {
+            "ECDH"
+        } else if ["DHE-", "EDH-", "ADH-", "DH-"]
+            .iter()
+            .any(|prefix| self.upper.starts_with(prefix))
+        {
+            "DHE"
+        } else {
+            "RSA"
+        }
+    }
+}
+
+/// `EXP`, `EXP1024` and similar export tokens, but not words that merely start
+/// with those letters.
+fn is_exp_token(token: &str) -> bool {
+    token
+        .strip_prefix("EXP")
+        .is_some_and(|rest| rest.chars().all(|ch| ch.is_ascii_digit()))
+}
+
+fn is_unnamed(name: &str) -> bool {
+    name.is_empty() || name.eq_ignore_ascii_case("Unknown")
+}
+
+/// Findings for the negotiated suite and every suite the cipher scan found, one
+/// per (code, suite name).
+fn cipher_findings(result: &TlsCheckResult, findings: &mut Vec<SecurityFinding>) {
+    let negotiated = (&result.cipher, result.cipher.protocol.as_str());
+    let scanned = result.cipher_scan.iter().flat_map(|scan| {
+        scan.supported_ciphers
+            .iter()
+            .map(move |cipher| (cipher, scan.protocol.as_str()))
+    });
+
+    let mut seen: Vec<(String, String)> = Vec::new();
+    for (cipher, protocol) in std::iter::once(negotiated).chain(scanned) {
+        if is_unnamed(&cipher.name) {
+            continue;
+        }
+        let name = cipher.name.to_ascii_uppercase();
+        for found in suite_findings(cipher, protocol) {
+            let key = (found.code.clone(), name.clone());
+            if !seen.contains(&key) {
+                seen.push(key);
+                findings.push(found);
+            }
+        }
+    }
+}
+
+fn suite_findings(cipher: &CipherInfo, protocol: &str) -> Vec<SecurityFinding> {
+    let suite = SuiteName::new(&cipher.name);
+    let subject = format!("{} ({})", cipher.name, protocol);
+    let mut out = Vec::new();
+    let mut add = |code: &str, severity: FindingSeverity, message: &str| {
+        out.push(finding(
+            code,
+            severity,
+            FindingCategory::Cipher,
+            &subject,
+            message,
+        ));
+    };
+
+    if suite.is_weak(cipher.bits) {
+        add(
+            "WEAK_CIPHER",
+            FindingSeverity::Critical,
+            "Cipher suite is weak (NULL, export, anonymous, RC4, DES, 3DES, RC2, IDEA, MD5 or under 128-bit).",
+        );
+    }
+    if !suite.is_tls13() && !suite.is_aead() {
+        add(
+            "CBC_MODE_CIPHER",
+            FindingSeverity::Warning,
+            "Cipher suite is not AEAD (CBC mode or a stream cipher).",
+        );
+    }
+    if !suite.is_tls13() && suite.lacks_forward_secrecy() {
+        add(
+            "NO_FORWARD_SECRECY",
+            FindingSeverity::Warning,
+            "Cipher suite uses static RSA key exchange and provides no forward secrecy.",
+        );
+    }
+    if suite.truncated_tag() {
+        add(
+            "TRUNCATED_TAG_CIPHER",
+            FindingSeverity::Warning,
+            "Cipher suite uses a truncated 8-byte authentication tag (CCM_8).",
+        );
+    }
+    out
+}
+
+// ---- key exchange ----
+
+fn group_status(group: &str) -> PqStatus {
+    let upper = group.to_ascii_uppercase();
+    if !upper.contains("MLKEM") {
+        PqStatus::Vulnerable
+    } else if upper.starts_with("MLKEM") {
+        PqStatus::PostQuantum
+    } else {
+        PqStatus::Hybrid
+    }
+}
+
+fn status_rank(status: PqStatus) -> u8 {
+    match status {
+        PqStatus::PostQuantum => 3,
+        PqStatus::Hybrid => 2,
+        PqStatus::Vulnerable => 1,
+        PqStatus::Unknown => 0,
+    }
+}
+
+fn better(a: PqStatus, b: PqStatus) -> PqStatus {
+    if status_rank(b) > status_rank(a) {
+        b
+    } else {
+        a
+    }
+}
+
+fn supported_probe_groups(probes: &[KeyExchangeGroupProbe]) -> impl Iterator<Item = &str> {
+    probes
+        .iter()
+        .filter(|probe| probe.supported)
+        .map(|probe| probe.group.as_str())
+}
+
+/// Status and detail of the key exchange: the best of the negotiated group and
+/// every supported probe group.
+fn key_exchange_status(result: &TlsCheckResult) -> (PqStatus, String) {
+    let group = result.key_exchange_group.as_deref();
+
+    let (mut status, mut detail) = match group {
+        Some(group) => (group_status(group), group.to_string()),
+        None => {
+            let suite = SuiteName::new(&result.cipher.name);
+            if is_unnamed(&result.cipher.name) || suite.is_tls13() {
+                (PqStatus::Unknown, "none".to_string())
+            } else {
+                (
+                    PqStatus::Vulnerable,
+                    format!("none ({} key exchange)", suite.key_exchange_kind()),
+                )
+            }
+        }
+    };
+
+    let extra: Vec<&str> = supported_probe_groups(&result.pq_group_probes)
+        .filter(|probe| Some(*probe) != group)
+        .collect();
+    for probe in &extra {
+        status = better(status, group_status(probe));
+    }
+    if !extra.is_empty() {
+        detail.push_str("; server also accepts ");
+        detail.push_str(&extra.join(", "));
+    }
+    (status, detail)
+}
+
+fn key_exchange_findings(
+    result: &TlsCheckResult,
+    status: PqStatus,
+    findings: &mut Vec<SecurityFinding>,
+) {
+    match status {
+        PqStatus::Vulnerable => {
+            let subject = match result.key_exchange_group.as_deref() {
+                Some(group) => group.to_string(),
+                None => SuiteName::new(&result.cipher.name)
+                    .key_exchange_kind()
+                    .to_string(),
+            };
+            findings.push(finding(
+                "CLASSICAL_KEY_EXCHANGE",
+                FindingSeverity::Critical,
+                FindingCategory::KeyExchange,
+                subject,
+                "Key exchange relies on classical RSA/elliptic-curve/finite-field cryptography and is not post-quantum safe.",
+            ));
+        }
+        PqStatus::Hybrid | PqStatus::PostQuantum => {
+            let mut groups: Vec<&str> = Vec::new();
+            for group in result
+                .key_exchange_group
+                .as_deref()
+                .into_iter()
+                .chain(supported_probe_groups(&result.pq_group_probes))
+            {
+                if group_status(group) != PqStatus::Vulnerable && !groups.contains(&group) {
+                    groups.push(group);
+                }
+            }
+            findings.push(finding(
+                "PQ_KEY_EXCHANGE",
+                FindingSeverity::Info,
+                FindingCategory::KeyExchange,
+                groups.join(", "),
+                "Key exchange uses a post-quantum ML-KEM group.",
+            ));
+        }
+        PqStatus::Unknown => findings.push(finding(
+            "KEY_EXCHANGE_UNKNOWN",
+            FindingSeverity::Warning,
+            FindingCategory::KeyExchange,
+            "key exchange",
+            "The key exchange group could not be determined.",
+        )),
+    }
+}
+
+// ---- certificates ----
+
+/// Same rule as the CLI's `display.rs::is_self_signed`.
+fn is_self_signed(cert: &CertDetails) -> bool {
+    cert.common_name == cert.issuer
+}
+
+fn cert_subject(chain: &[CertDetails], index: usize) -> String {
+    let cert = &chain[index];
+    let position = if index == 0 {
+        "leaf".to_string()
+    } else if index == chain.len() - 1 && is_self_signed(cert) {
+        "root".to_string()
+    } else {
+        format!("intermediate {index}")
+    };
+    format!("{position} {}", cert.common_name)
+}
+
+fn is_rsa(algorithm: &str) -> bool {
+    matches!(algorithm, "RSA" | "RSA-PSS")
+}
+
+fn is_classical_key(algorithm: &str) -> bool {
+    matches!(
+        algorithm,
+        "RSA" | "RSA-PSS" | "EC" | "Ed25519" | "Ed448" | "DSA"
+    )
+}
+
+fn is_pq_key(algorithm: &str) -> bool {
+    algorithm.starts_with("ML-DSA") || algorithm.starts_with("SLH-DSA")
+}
+
+fn is_weak_signature(signature: &str) -> bool {
+    let lower = signature.to_ascii_lowercase();
+    ["md2", "md4", "md5", "sha1"]
+        .iter()
+        .any(|weak| lower.contains(weak))
+}
+
+fn certificate_findings(chain: &[CertDetails], findings: &mut Vec<SecurityFinding>) {
+    for (index, cert) in chain.iter().enumerate() {
+        let subject = cert_subject(chain, index);
+        let algorithm = cert.public_key_algorithm.as_str();
+        let mut add = |code: &str, message: String| {
+            findings.push(finding(
+                code,
+                FindingSeverity::Critical,
+                FindingCategory::Certificate,
+                &subject,
+                message,
+            ));
+        };
+
+        if is_rsa(algorithm) && cert.public_key_bits < 2048 {
+            add(
+                "WEAK_RSA_KEY",
+                format!(
+                    "RSA key is only {} bits; 2048 is the minimum.",
+                    cert.public_key_bits
+                ),
+            );
+        }
+        if algorithm == "EC" && cert.public_key_bits < 256 {
+            add(
+                "WEAK_EC_KEY",
+                format!(
+                    "EC key is only {} bits; 256 is the minimum.",
+                    cert.public_key_bits
+                ),
+            );
+        }
+        if algorithm == "DSA" {
+            add(
+                "DSA_KEY",
+                "DSA keys are deprecated and not safe to rely on.".to_string(),
+            );
+        }
+        if is_weak_signature(&cert.signature_algorithm) && !is_self_signed(cert) {
+            add(
+                "WEAK_SIGNATURE",
+                format!(
+                    "Certificate is signed with {}, which is broken.",
+                    cert.signature_algorithm
+                ),
+            );
+        }
+        if is_classical_key(algorithm) {
+            add(
+                "RSA_EC_CERTIFICATE_KEY",
+                format!("Certificate key is {algorithm}, which is not post-quantum safe."),
+            );
+        }
+    }
+}
+
+fn signature_status(signature: &str) -> PqStatus {
+    let upper = signature.to_ascii_uppercase();
+    if ["ML-DSA", "MLDSA", "SLH-DSA", "SLHDSA"]
+        .iter()
+        .any(|pq| upper.contains(pq))
+    {
+        PqStatus::PostQuantum
+    } else if ["RSA", "ECDSA", "ED25519", "ED448", "DSA"]
+        .iter()
+        .any(|classical| upper.contains(classical))
+    {
+        PqStatus::Vulnerable
+    } else {
+        PqStatus::Unknown
+    }
+}
+
+fn key_status(algorithm: &str) -> PqStatus {
+    if is_pq_key(algorithm) {
+        PqStatus::PostQuantum
+    } else if is_classical_key(algorithm) {
+        PqStatus::Vulnerable
+    } else {
+        PqStatus::Unknown
+    }
+}
+
+/// Authentication status over every certificate's key and, unless self-signed,
+/// its signature.
+fn authentication_status(chain: &[CertDetails]) -> (PqStatus, String) {
+    if chain.is_empty() {
+        return (PqStatus::Unknown, "No certificate chain".to_string());
+    }
+
+    let mut all_pq = true;
+    let mut any_classical = false;
+    let mut classical_signatures: Vec<&str> = Vec::new();
+    for cert in chain {
+        let key = key_status(&cert.public_key_algorithm);
+        all_pq &= key == PqStatus::PostQuantum;
+        any_classical |= key == PqStatus::Vulnerable;
+
+        if !is_self_signed(cert) {
+            let signature = signature_status(&cert.signature_algorithm);
+            all_pq &= signature == PqStatus::PostQuantum;
+            if signature == PqStatus::Vulnerable {
+                any_classical = true;
+                if !classical_signatures.contains(&cert.signature_algorithm.as_str()) {
+                    classical_signatures.push(&cert.signature_algorithm);
+                }
+            }
+        }
+    }
+
+    let status = if any_classical {
+        PqStatus::Vulnerable
+    } else if all_pq {
+        PqStatus::PostQuantum
+    } else {
+        PqStatus::Unknown
+    };
+
+    let leaf = &chain[0];
+    let algorithm = if leaf.public_key_algorithm.is_empty() {
+        "Unknown"
+    } else {
+        leaf.public_key_algorithm.as_str()
+    };
+    let mut detail = if leaf.public_key_bits > 0 {
+        format!("{algorithm} {}", leaf.public_key_bits)
+    } else {
+        algorithm.to_string()
+    };
+    if !classical_signatures.is_empty() {
+        detail.push_str("; chain signed with ");
+        detail.push_str(&classical_signatures.join(", "));
+    }
+    (status, detail)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        CertDetails, CipherInfo, FindingCategory, FindingSeverity, KeyExchangeGroupProbe, PqStatus,
+        TlsVersionProbeResult,
+    };
+    use FindingCategory::{Certificate, Cipher, KeyExchange, Protocol};
+    use FindingSeverity::{Critical, Info, Warning};
+
+    const HYBRID_GROUP: &str = "X25519MLKEM768";
+
+    fn cert(
+        common_name: &str,
+        issuer: &str,
+        signature: &str,
+        algorithm: &str,
+        bits: u32,
+    ) -> CertDetails {
+        CertDetails {
+            common_name: common_name.to_string(),
+            sans: Vec::new(),
+            not_before: String::new(),
+            not_after: String::new(),
+            issuer: issuer.to_string(),
+            signature_algorithm: signature.to_string(),
+            public_key_bits: bits,
+            public_key_algorithm: algorithm.to_string(),
+            serial_number: String::new(),
+            sha1_fingerprint: String::new(),
+            sha256_fingerprint: String::new(),
+        }
+    }
+
+    fn base_result(cipher: &str, bits: i32, protocol: &str) -> TlsCheckResult {
+        TlsCheckResult {
+            host: "example.test".to_string(),
+            port: 443,
+            cipher: CipherInfo {
+                name: cipher.to_string(),
+                bits,
+                protocol: protocol.to_string(),
+            },
+            cert_chain: Vec::new(),
+            cert_chain_pem: Vec::new(),
+            version_support: Vec::new(),
+            cipher_scan: Vec::new(),
+            validation: None,
+            chain_sent_out_of_order: false,
+            key_exchange_group: None,
+            pq_group_probes: Vec::new(),
+            assessment: CryptoAssessment::default(),
+        }
+    }
+
+    /// A TLS 1.3 server that offers only TLS 1.3 and negotiated the hybrid group.
+    fn modern_result() -> TlsCheckResult {
+        let mut result = base_result("TLS_AES_256_GCM_SHA384", 256, "TLSv1.3");
+        result.key_exchange_group = Some(HYBRID_GROUP.to_string());
+        result.version_support = versions(false, false, false, true);
+        result
+    }
+
+    fn versions(t10: bool, t11: bool, t12: bool, t13: bool) -> Vec<TlsVersionProbeResult> {
+        [
+            ("TLS 1.0", t10),
+            ("TLS 1.1", t11),
+            ("TLS 1.2", t12),
+            ("TLS 1.3", t13),
+        ]
+        .into_iter()
+        .map(|(label, supported)| TlsVersionProbeResult {
+            label: label.to_string(),
+            supported,
+        })
+        .collect()
+    }
+
+    fn summary(
+        assessment: &CryptoAssessment,
+    ) -> Vec<(&str, FindingSeverity, FindingCategory, &str)> {
+        assessment
+            .findings
+            .iter()
+            .map(|f| (f.code.as_str(), f.severity, f.category, f.subject.as_str()))
+            .collect()
+    }
+
+    fn cipher_codes(name: &str, bits: i32) -> Vec<String> {
+        let mut result = modern_result();
+        result.cipher_scan = vec![crate::TlsCipherScanResult {
+            protocol: "TLS 1.2".to_string(),
+            tested_cipher_count: 1,
+            supported_ciphers: vec![CipherInfo {
+                name: name.to_string(),
+                bits,
+                protocol: "TLSv1.2".to_string(),
+            }],
+        }];
+        assess(&result)
+            .findings
+            .into_iter()
+            .filter(|f| f.category == Cipher)
+            .map(|f| f.code)
+            .collect()
+    }
+
+    // ---- EPV-REQ-001 AC-1 ----
+
+    #[test]
+    fn negotiated_3des_suite_is_weak_cbc_and_not_forward_secret() {
+        let result = base_result("TLS_RSA_WITH_3DES_EDE_CBC_SHA", 112, "TLSv1.2");
+        let assessment = assess(&result);
+        assert_eq!(
+            summary(&assessment),
+            vec![
+                (
+                    "WEAK_CIPHER",
+                    Critical,
+                    Cipher,
+                    "TLS_RSA_WITH_3DES_EDE_CBC_SHA (TLSv1.2)"
+                ),
+                ("CLASSICAL_KEY_EXCHANGE", Critical, KeyExchange, "RSA"),
+                ("NO_TLS13", Warning, Protocol, "TLS 1.3"),
+                (
+                    "CBC_MODE_CIPHER",
+                    Warning,
+                    Cipher,
+                    "TLS_RSA_WITH_3DES_EDE_CBC_SHA (TLSv1.2)"
+                ),
+                (
+                    "NO_FORWARD_SECRECY",
+                    Warning,
+                    Cipher,
+                    "TLS_RSA_WITH_3DES_EDE_CBC_SHA (TLSv1.2)"
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn cipher_classification_table() {
+        let cases: &[(&str, i32, &[&str])] = &[
+            (
+                "TLS_RSA_WITH_3DES_EDE_CBC_SHA",
+                112,
+                &["WEAK_CIPHER", "CBC_MODE_CIPHER", "NO_FORWARD_SECRECY"],
+            ),
+            (
+                "DES-CBC3-SHA",
+                112,
+                &["WEAK_CIPHER", "CBC_MODE_CIPHER", "NO_FORWARD_SECRECY"],
+            ),
+            (
+                "EDH-RSA-DES-CBC3-SHA",
+                112,
+                &["WEAK_CIPHER", "CBC_MODE_CIPHER"],
+            ),
+            (
+                "EDH-RSA-DES-CBC-SHA",
+                56,
+                &["WEAK_CIPHER", "CBC_MODE_CIPHER"],
+            ),
+            (
+                "TLS_RSA_WITH_RC4_128_MD5",
+                128,
+                &["WEAK_CIPHER", "CBC_MODE_CIPHER", "NO_FORWARD_SECRECY"],
+            ),
+            (
+                "ECDHE-RSA-RC4-SHA",
+                128,
+                &["WEAK_CIPHER", "CBC_MODE_CIPHER"],
+            ),
+            (
+                "TLS_RSA_WITH_NULL_SHA",
+                0,
+                &["WEAK_CIPHER", "CBC_MODE_CIPHER", "NO_FORWARD_SECRECY"],
+            ),
+            (
+                "NULL-SHA256",
+                0,
+                &["WEAK_CIPHER", "CBC_MODE_CIPHER", "NO_FORWARD_SECRECY"],
+            ),
+            (
+                "EXP-RC4-MD5",
+                40,
+                &["WEAK_CIPHER", "CBC_MODE_CIPHER", "NO_FORWARD_SECRECY"],
+            ),
+            (
+                "TLS_RSA_EXPORT_WITH_DES40_CBC_SHA",
+                40,
+                &["WEAK_CIPHER", "CBC_MODE_CIPHER"],
+            ),
+            ("ADH-AES128-SHA", 128, &["WEAK_CIPHER", "CBC_MODE_CIPHER"]),
+            ("AECDH-AES128-SHA", 128, &["WEAK_CIPHER", "CBC_MODE_CIPHER"]),
+            (
+                "TLS_DH_anon_WITH_AES_128_CBC_SHA",
+                128,
+                &["WEAK_CIPHER", "CBC_MODE_CIPHER"],
+            ),
+            (
+                "IDEA-CBC-SHA",
+                128,
+                &["WEAK_CIPHER", "CBC_MODE_CIPHER", "NO_FORWARD_SECRECY"],
+            ),
+            (
+                "RC2-CBC-MD5",
+                128,
+                &["WEAK_CIPHER", "CBC_MODE_CIPHER", "NO_FORWARD_SECRECY"],
+            ),
+            ("ECDHE-RSA-AES128-GCM-SHA256", 64, &["WEAK_CIPHER"]),
+            ("ECDHE-RSA-AES128-SHA", 128, &["CBC_MODE_CIPHER"]),
+            (
+                "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+                128,
+                &["CBC_MODE_CIPHER"],
+            ),
+            ("DHE-RSA-AES256-SHA", 256, &["CBC_MODE_CIPHER"]),
+            ("SEED-SHA", 128, &["CBC_MODE_CIPHER", "NO_FORWARD_SECRECY"]),
+            ("AES128-GCM-SHA256", 128, &["NO_FORWARD_SECRECY"]),
+            (
+                "TLS_RSA_WITH_AES_256_GCM_SHA384",
+                256,
+                &["NO_FORWARD_SECRECY"],
+            ),
+            ("ECDHE-RSA-AES256-GCM-SHA384", 256, &[]),
+            ("TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256", 256, &[]),
+            ("ECDHE-ECDSA-CHACHA20-POLY1305", 256, &[]),
+            ("TLS_AES_256_GCM_SHA384", 256, &[]),
+            ("TLS_CHACHA20_POLY1305_SHA256", 256, &[]),
+            ("TLS_AES_128_CCM_SHA256", 128, &[]),
+            ("TLS_AES_128_CCM_8_SHA256", 128, &["TRUNCATED_TAG_CIPHER"]),
+            ("ECDHE-ECDSA-AES128-CCM8", 128, &["TRUNCATED_TAG_CIPHER"]),
+            (
+                "tls_ecdhe_rsa_with_aes_128_cbc_sha",
+                128,
+                &["CBC_MODE_CIPHER"],
+            ),
+            ("Unknown", 0, &[]),
+        ];
+        for (name, bits, expected) in cases {
+            assert_eq!(cipher_codes(name, *bits), *expected, "suite {name}");
+        }
+    }
+
+    #[test]
+    fn suite_findings_are_deduplicated_across_negotiated_and_scan() {
+        let mut result = base_result("ECDHE-RSA-AES128-SHA", 128, "TLSv1.2");
+        result.key_exchange_group = Some("x25519".to_string());
+        result.version_support = versions(true, true, true, false);
+        let scanned = |protocol: &str| crate::TlsCipherScanResult {
+            protocol: protocol.to_string(),
+            tested_cipher_count: 2,
+            supported_ciphers: vec![
+                CipherInfo {
+                    name: "ECDHE-RSA-AES128-SHA".to_string(),
+                    bits: 128,
+                    protocol: protocol.to_string(),
+                },
+                CipherInfo {
+                    name: "AES128-SHA".to_string(),
+                    bits: 128,
+                    protocol: protocol.to_string(),
+                },
+            ],
+        };
+        result.cipher_scan = vec![scanned("TLS 1.0"), scanned("TLS 1.1")];
+        let assessment = assess(&result);
+        assert_eq!(
+            summary(&assessment),
+            vec![
+                ("LEGACY_PROTOCOL", Critical, Protocol, "TLS 1.0"),
+                ("LEGACY_PROTOCOL", Critical, Protocol, "TLS 1.1"),
+                ("CLASSICAL_KEY_EXCHANGE", Critical, KeyExchange, "x25519"),
+                ("NO_TLS13", Warning, Protocol, "TLS 1.3"),
+                (
+                    "CBC_MODE_CIPHER",
+                    Warning,
+                    Cipher,
+                    "ECDHE-RSA-AES128-SHA (TLSv1.2)"
+                ),
+                ("CBC_MODE_CIPHER", Warning, Cipher, "AES128-SHA (TLS 1.0)"),
+                (
+                    "NO_FORWARD_SECRECY",
+                    Warning,
+                    Cipher,
+                    "AES128-SHA (TLS 1.0)"
+                ),
+            ]
+        );
+    }
+
+    // ---- EPV-REQ-001 AC-2 ----
+
+    #[test]
+    fn tls10_supported_and_tls13_unsupported_yield_legacy_and_no_tls13() {
+        let mut result = base_result("ECDHE-RSA-AES256-GCM-SHA384", 256, "TLSv1.2");
+        result.key_exchange_group = Some(HYBRID_GROUP.to_string());
+        result.version_support = versions(true, false, true, false);
+        let assessment = assess(&result);
+        assert_eq!(
+            summary(&assessment),
+            vec![
+                ("LEGACY_PROTOCOL", Critical, Protocol, "TLS 1.0"),
+                ("NO_TLS13", Warning, Protocol, "TLS 1.3"),
+                ("PQ_KEY_EXCHANGE", Info, KeyExchange, HYBRID_GROUP),
+            ]
+        );
+        assert_eq!(
+            assessment.findings[1].message,
+            "TLS 1.3 is not supported; post-quantum hybrid key exchange requires TLS 1.3."
+        );
+    }
+
+    #[test]
+    fn legacy_protocol_from_negotiated_version_when_no_probe() {
+        for (negotiated, subject) in [
+            ("SSLv3", "SSLv3"),
+            ("TLSv1", "TLS 1.0"),
+            ("TLSv1.1", "TLS 1.1"),
+        ] {
+            let mut result = base_result("ECDHE-RSA-AES256-GCM-SHA384", 256, negotiated);
+            result.key_exchange_group = Some(HYBRID_GROUP.to_string());
+            let assessment = assess(&result);
+            let legacy: Vec<_> = summary(&assessment)
+                .into_iter()
+                .filter(|f| f.0 == "LEGACY_PROTOCOL")
+                .collect();
+            assert_eq!(
+                legacy,
+                vec![("LEGACY_PROTOCOL", Critical, Protocol, subject)],
+                "negotiated {negotiated}"
+            );
+        }
+    }
+
+    #[test]
+    fn modern_tls13_only_server_has_no_protocol_findings() {
+        let assessment = assess(&modern_result());
+        assert_eq!(
+            summary(&assessment),
+            vec![("PQ_KEY_EXCHANGE", Info, KeyExchange, HYBRID_GROUP)]
+        );
+    }
+
+    #[test]
+    fn no_tls13_from_negotiated_protocol_when_no_probe() {
+        let mut result = base_result("ECDHE-RSA-AES256-GCM-SHA384", 256, "TLSv1.2");
+        result.key_exchange_group = Some(HYBRID_GROUP.to_string());
+        assert_eq!(
+            summary(&assess(&result)),
+            vec![
+                ("NO_TLS13", Warning, Protocol, "TLS 1.3"),
+                ("PQ_KEY_EXCHANGE", Info, KeyExchange, HYBRID_GROUP),
+            ]
+        );
+    }
+
+    // ---- EPV-REQ-001 AC-4 and certificate rules ----
+
+    #[test]
+    fn weak_rsa_key_with_sha1_signature_is_critical() {
+        let mut result = modern_result();
+        result.cert_chain = vec![cert(
+            "leaf.example.com",
+            "Some CA",
+            "sha1WithRSAEncryption",
+            "RSA",
+            1024,
+        )];
+        assert_eq!(
+            summary(&assess(&result)),
+            vec![
+                (
+                    "WEAK_RSA_KEY",
+                    Critical,
+                    Certificate,
+                    "leaf leaf.example.com"
+                ),
+                (
+                    "WEAK_SIGNATURE",
+                    Critical,
+                    Certificate,
+                    "leaf leaf.example.com"
+                ),
+                (
+                    "RSA_EC_CERTIFICATE_KEY",
+                    Critical,
+                    Certificate,
+                    "leaf leaf.example.com"
+                ),
+                ("PQ_KEY_EXCHANGE", Info, KeyExchange, HYBRID_GROUP),
+            ]
+        );
+    }
+
+    #[test]
+    fn weak_signature_exempts_self_signed_root_and_names_positions() {
+        let mut result = modern_result();
+        result.cert_chain = vec![
+            cert(
+                "leaf.example.com",
+                "Issuing CA",
+                "sha256WithRSAEncryption",
+                "RSA",
+                2048,
+            ),
+            cert(
+                "Issuing CA",
+                "Root CA",
+                "sha1WithRSAEncryption",
+                "RSA",
+                2048,
+            ),
+            cert("Root CA", "Root CA", "sha1WithRSAEncryption", "RSA", 4096),
+        ];
+        assert_eq!(
+            summary(&assess(&result)),
+            vec![
+                (
+                    "RSA_EC_CERTIFICATE_KEY",
+                    Critical,
+                    Certificate,
+                    "leaf leaf.example.com"
+                ),
+                (
+                    "WEAK_SIGNATURE",
+                    Critical,
+                    Certificate,
+                    "intermediate 1 Issuing CA"
+                ),
+                (
+                    "RSA_EC_CERTIFICATE_KEY",
+                    Critical,
+                    Certificate,
+                    "intermediate 1 Issuing CA"
+                ),
+                (
+                    "RSA_EC_CERTIFICATE_KEY",
+                    Critical,
+                    Certificate,
+                    "root Root CA"
+                ),
+                ("PQ_KEY_EXCHANGE", Info, KeyExchange, HYBRID_GROUP),
+            ]
+        );
+    }
+
+    #[test]
+    fn md5_md2_md4_signatures_are_weak_case_insensitively() {
+        for signature in [
+            "md5WithRSAEncryption",
+            "MD2withRSA",
+            "md4WithRSAEncryption",
+            "ecdsa-with-SHA1",
+        ] {
+            let mut result = modern_result();
+            result.cert_chain = vec![cert("leaf", "CA", signature, "RSA", 2048)];
+            let codes: Vec<_> = assess(&result)
+                .findings
+                .into_iter()
+                .map(|f| f.code)
+                .collect();
+            assert_eq!(
+                codes,
+                vec![
+                    "WEAK_SIGNATURE",
+                    "RSA_EC_CERTIFICATE_KEY",
+                    "PQ_KEY_EXCHANGE"
+                ],
+                "signature {signature}"
+            );
+        }
+    }
+
+    #[test]
+    fn weak_ec_dsa_and_eddsa_keys() {
+        let mut result = modern_result();
+        result.cert_chain = vec![
+            cert("ec192", "CA", "ecdsa-with-SHA256", "EC", 192),
+            cert("ec256", "CA", "ecdsa-with-SHA256", "EC", 256),
+            cert("dsa", "CA", "dsa_with_SHA256", "DSA", 2048),
+            cert("ed", "CA", "ED25519", "Ed25519", 253),
+            cert("pss1024", "CA", "RSASSA-PSS", "RSA-PSS", 1024),
+        ];
+        assert_eq!(
+            summary(&assess(&result)),
+            vec![
+                ("WEAK_EC_KEY", Critical, Certificate, "leaf ec192"),
+                (
+                    "RSA_EC_CERTIFICATE_KEY",
+                    Critical,
+                    Certificate,
+                    "leaf ec192"
+                ),
+                (
+                    "RSA_EC_CERTIFICATE_KEY",
+                    Critical,
+                    Certificate,
+                    "intermediate 1 ec256"
+                ),
+                ("DSA_KEY", Critical, Certificate, "intermediate 2 dsa"),
+                (
+                    "RSA_EC_CERTIFICATE_KEY",
+                    Critical,
+                    Certificate,
+                    "intermediate 2 dsa"
+                ),
+                (
+                    "RSA_EC_CERTIFICATE_KEY",
+                    Critical,
+                    Certificate,
+                    "intermediate 3 ed"
+                ),
+                (
+                    "WEAK_RSA_KEY",
+                    Critical,
+                    Certificate,
+                    "intermediate 4 pss1024"
+                ),
+                (
+                    "RSA_EC_CERTIFICATE_KEY",
+                    Critical,
+                    Certificate,
+                    "intermediate 4 pss1024"
+                ),
+                ("PQ_KEY_EXCHANGE", Info, KeyExchange, HYBRID_GROUP),
+            ]
+        );
+    }
+
+    // ---- EPV-REQ-002 key exchange ----
+
+    #[test]
+    fn hybrid_group_is_hybrid_without_classical_finding() {
+        let assessment = assess(&modern_result());
+        assert_eq!(assessment.pq.key_exchange, PqStatus::Hybrid);
+        assert_eq!(assessment.pq.key_exchange_detail, HYBRID_GROUP);
+        assert!(
+            !assessment
+                .findings
+                .iter()
+                .any(|f| f.code == "CLASSICAL_KEY_EXCHANGE")
+        );
+    }
+
+    #[test]
+    fn x25519_is_vulnerable_with_critical_classical_finding() {
+        let mut result = modern_result();
+        result.key_exchange_group = Some("x25519".to_string());
+        let assessment = assess(&result);
+        assert_eq!(assessment.pq.key_exchange, PqStatus::Vulnerable);
+        assert_eq!(assessment.pq.key_exchange_detail, "x25519");
+        assert_eq!(
+            summary(&assessment),
+            vec![("CLASSICAL_KEY_EXCHANGE", Critical, KeyExchange, "x25519")]
+        );
+    }
+
+    #[test]
+    fn group_status_table() {
+        let cases = [
+            ("X25519MLKEM768", PqStatus::Hybrid),
+            ("SecP256r1MLKEM768", PqStatus::Hybrid),
+            ("SecP384r1MLKEM1024", PqStatus::Hybrid),
+            ("x25519mlkem768", PqStatus::Hybrid),
+            ("MLKEM512", PqStatus::PostQuantum),
+            ("MLKEM768", PqStatus::PostQuantum),
+            ("MLKEM1024", PqStatus::PostQuantum),
+            ("x25519", PqStatus::Vulnerable),
+            ("x448", PqStatus::Vulnerable),
+            ("secp256r1", PqStatus::Vulnerable),
+            ("prime256v1", PqStatus::Vulnerable),
+            ("secp384r1", PqStatus::Vulnerable),
+            ("brainpoolP256r1", PqStatus::Vulnerable),
+            ("ffdhe2048", PqStatus::Vulnerable),
+        ];
+        for (group, expected) in cases {
+            let mut result = modern_result();
+            result.key_exchange_group = Some(group.to_string());
+            assert_eq!(assess(&result).pq.key_exchange, expected, "group {group}");
+        }
+    }
+
+    #[test]
+    fn pure_mlkem_emits_pq_key_exchange_info() {
+        let mut result = modern_result();
+        result.key_exchange_group = Some("MLKEM768".to_string());
+        assert_eq!(
+            summary(&assess(&result)),
+            vec![("PQ_KEY_EXCHANGE", Info, KeyExchange, "MLKEM768")]
+        );
+    }
+
+    #[test]
+    fn missing_group_on_tls13_is_unknown_warning() {
+        let mut result = modern_result();
+        result.key_exchange_group = None;
+        let assessment = assess(&result);
+        assert_eq!(assessment.pq.key_exchange, PqStatus::Unknown);
+        assert_eq!(assessment.pq.key_exchange_detail, "none");
+        assert_eq!(
+            summary(&assessment),
+            vec![("KEY_EXCHANGE_UNKNOWN", Warning, KeyExchange, "key exchange")]
+        );
+    }
+
+    #[test]
+    fn missing_group_on_tls12_suite_names_key_exchange_from_suite() {
+        let cases = [
+            ("TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", "ECDHE"),
+            ("ECDHE-RSA-AES128-GCM-SHA256", "ECDHE"),
+            ("TLS_DHE_RSA_WITH_AES_128_GCM_SHA256", "DHE"),
+            ("DHE-RSA-AES128-GCM-SHA256", "DHE"),
+            ("EDH-RSA-DES-CBC3-SHA", "DHE"),
+            ("TLS_RSA_WITH_AES_128_GCM_SHA256", "RSA"),
+            ("AES128-GCM-SHA256", "RSA"),
+        ];
+        for (suite, kind) in cases {
+            let mut result = base_result(suite, 128, "TLSv1.2");
+            result.version_support = versions(false, false, true, true);
+            let assessment = assess(&result);
+            assert_eq!(assessment.pq.key_exchange, PqStatus::Vulnerable, "{suite}");
+            assert_eq!(
+                assessment.pq.key_exchange_detail,
+                format!("none ({kind} key exchange)"),
+                "{suite}"
+            );
+            let kx: Vec<_> = summary(&assessment)
+                .into_iter()
+                .filter(|f| f.2 == KeyExchange)
+                .collect();
+            assert_eq!(
+                kx,
+                vec![("CLASSICAL_KEY_EXCHANGE", Critical, KeyExchange, kind)],
+                "{suite}"
+            );
+        }
+    }
+
+    #[test]
+    fn probes_add_groups_and_status_is_best_of() {
+        let mut result = modern_result();
+        result.key_exchange_group = Some("x25519".to_string());
+        result.pq_group_probes = vec![
+            KeyExchangeGroupProbe {
+                group: HYBRID_GROUP.to_string(),
+                supported: true,
+            },
+            KeyExchangeGroupProbe {
+                group: "SecP256r1MLKEM768".to_string(),
+                supported: false,
+            },
+            KeyExchangeGroupProbe {
+                group: "MLKEM768".to_string(),
+                supported: false,
+            },
+        ];
+        let assessment = assess(&result);
+        assert_eq!(assessment.pq.key_exchange, PqStatus::Hybrid);
+        assert_eq!(
+            assessment.pq.key_exchange_detail,
+            "x25519; server also accepts X25519MLKEM768"
+        );
+        assert_eq!(
+            summary(&assessment),
+            vec![("PQ_KEY_EXCHANGE", Info, KeyExchange, HYBRID_GROUP)]
+        );
+
+        result.pq_group_probes = vec![
+            KeyExchangeGroupProbe {
+                group: HYBRID_GROUP.to_string(),
+                supported: true,
+            },
+            KeyExchangeGroupProbe {
+                group: "MLKEM768".to_string(),
+                supported: true,
+            },
+        ];
+        let assessment = assess(&result);
+        assert_eq!(assessment.pq.key_exchange, PqStatus::PostQuantum);
+        assert_eq!(
+            assessment.pq.key_exchange_detail,
+            "x25519; server also accepts X25519MLKEM768, MLKEM768"
+        );
+        assert_eq!(
+            summary(&assessment),
+            vec![(
+                "PQ_KEY_EXCHANGE",
+                Info,
+                KeyExchange,
+                "X25519MLKEM768, MLKEM768"
+            )]
+        );
+    }
+
+    #[test]
+    fn negotiated_group_is_not_repeated_as_also_accepted() {
+        let mut result = modern_result();
+        result.pq_group_probes = vec![
+            KeyExchangeGroupProbe {
+                group: HYBRID_GROUP.to_string(),
+                supported: true,
+            },
+            KeyExchangeGroupProbe {
+                group: "MLKEM768".to_string(),
+                supported: false,
+            },
+        ];
+        let assessment = assess(&result);
+        assert_eq!(assessment.pq.key_exchange_detail, HYBRID_GROUP);
+        assert_eq!(
+            summary(&assessment),
+            vec![("PQ_KEY_EXCHANGE", Info, KeyExchange, HYBRID_GROUP)]
+        );
+    }
+
+    #[test]
+    fn unsupported_probes_do_not_change_classical_status() {
+        let mut result = modern_result();
+        result.key_exchange_group = Some("x25519".to_string());
+        result.pq_group_probes = vec![KeyExchangeGroupProbe {
+            group: HYBRID_GROUP.to_string(),
+            supported: false,
+        }];
+        let assessment = assess(&result);
+        assert_eq!(assessment.pq.key_exchange, PqStatus::Vulnerable);
+        assert_eq!(assessment.pq.key_exchange_detail, "x25519");
+    }
+
+    // ---- EPV-REQ-002 authentication and pq_safe ----
+
+    #[test]
+    fn rsa_and_ec_chain_is_vulnerable_not_pq_safe() {
+        let mut result = modern_result();
+        result.cert_chain = vec![
+            cert(
+                "leaf.example.com",
+                "Issuing CA",
+                "ecdsa-with-SHA256",
+                "EC",
+                256,
+            ),
+            cert(
+                "Issuing CA",
+                "Root CA",
+                "sha256WithRSAEncryption",
+                "RSA",
+                2048,
+            ),
+            cert("Root CA", "Root CA", "sha256WithRSAEncryption", "RSA", 4096),
+        ];
+        let assessment = assess(&result);
+        assert_eq!(assessment.pq.authentication, PqStatus::Vulnerable);
+        assert_eq!(
+            assessment.pq.authentication_detail,
+            "EC 256; chain signed with ecdsa-with-SHA256, sha256WithRSAEncryption"
+        );
+        assert!(!assessment.pq.pq_safe);
+        assert_eq!(
+            summary(&assessment),
+            vec![
+                (
+                    "RSA_EC_CERTIFICATE_KEY",
+                    Critical,
+                    Certificate,
+                    "leaf leaf.example.com"
+                ),
+                (
+                    "RSA_EC_CERTIFICATE_KEY",
+                    Critical,
+                    Certificate,
+                    "intermediate 1 Issuing CA"
+                ),
+                (
+                    "RSA_EC_CERTIFICATE_KEY",
+                    Critical,
+                    Certificate,
+                    "root Root CA"
+                ),
+                ("PQ_KEY_EXCHANGE", Info, KeyExchange, HYBRID_GROUP),
+            ]
+        );
+    }
+
+    #[test]
+    fn all_ml_dsa_chain_with_hybrid_key_exchange_is_pq_safe() {
+        let mut result = modern_result();
+        result.cert_chain = vec![
+            cert("leaf.example.com", "PQ CA", "ML-DSA-65", "ML-DSA-65", 0),
+            cert("PQ CA", "PQ Root", "ML-DSA-87", "ML-DSA-87", 0),
+            cert(
+                "PQ Root",
+                "PQ Root",
+                "SLH-DSA-SHA2-128s",
+                "SLH-DSA-SHA2-128s",
+                0,
+            ),
+        ];
+        let assessment = assess(&result);
+        assert_eq!(assessment.pq.authentication, PqStatus::PostQuantum);
+        assert_eq!(assessment.pq.authentication_detail, "ML-DSA-65");
+        assert_eq!(assessment.pq.key_exchange, PqStatus::Hybrid);
+        assert!(assessment.pq.pq_safe);
+        assert_eq!(
+            summary(&assessment),
+            vec![("PQ_KEY_EXCHANGE", Info, KeyExchange, HYBRID_GROUP)]
+        );
+    }
+
+    #[test]
+    fn pq_authentication_with_classical_key_exchange_is_not_pq_safe() {
+        let mut result = modern_result();
+        result.key_exchange_group = Some("x25519".to_string());
+        result.cert_chain = vec![cert("leaf", "leaf", "ML-DSA-44", "ML-DSA-44", 0)];
+        let assessment = assess(&result);
+        assert_eq!(assessment.pq.authentication, PqStatus::PostQuantum);
+        assert!(!assessment.pq.pq_safe);
+    }
+
+    #[test]
+    fn pq_key_with_classical_signature_is_vulnerable() {
+        let mut result = modern_result();
+        result.cert_chain = vec![cert(
+            "leaf",
+            "RSA CA",
+            "sha256WithRSAEncryption",
+            "ML-DSA-65",
+            0,
+        )];
+        let assessment = assess(&result);
+        assert_eq!(assessment.pq.authentication, PqStatus::Vulnerable);
+        assert_eq!(
+            assessment.pq.authentication_detail,
+            "ML-DSA-65; chain signed with sha256WithRSAEncryption"
+        );
+        assert!(!assessment.pq.pq_safe);
+    }
+
+    #[test]
+    fn empty_chain_authentication_is_unknown() {
+        let assessment = assess(&modern_result());
+        assert_eq!(assessment.pq.authentication, PqStatus::Unknown);
+        assert!(!assessment.pq.pq_safe);
+    }
+
+    #[test]
+    fn unrecognised_algorithm_authentication_is_unknown() {
+        let mut result = modern_result();
+        result.cert_chain = vec![cert("leaf", "leaf", "composite-sig", "Unknown", 0)];
+        assert_eq!(assess(&result).pq.authentication, PqStatus::Unknown);
+    }
+
+    #[test]
+    fn assess_ignores_existing_assessment_field() {
+        let clean = modern_result();
+        let mut stale = modern_result();
+        stale.assessment.pq.pq_safe = true;
+        stale.assessment.findings.push(crate::SecurityFinding {
+            code: "WEAK_CIPHER".to_string(),
+            severity: Critical,
+            category: Cipher,
+            subject: "stale".to_string(),
+            message: String::new(),
+        });
+        assert_eq!(assess(&clean), assess(&stale));
+    }
+
+    #[test]
+    fn findings_sort_severity_then_category_then_insertion() {
+        let mut result = base_result("TLS_RSA_WITH_AES_128_CBC_SHA", 128, "TLSv1.2");
+        result.key_exchange_group = None;
+        result.version_support = versions(true, true, true, false);
+        result.cert_chain = vec![cert("leaf", "CA", "sha1WithRSAEncryption", "RSA", 1024)];
+        let assessment = assess(&result);
+        let order: Vec<_> = assessment
+            .findings
+            .iter()
+            .map(|f| (f.severity, f.category, f.code.as_str()))
+            .collect();
+        assert_eq!(
+            order,
+            vec![
+                (Critical, Protocol, "LEGACY_PROTOCOL"),
+                (Critical, Protocol, "LEGACY_PROTOCOL"),
+                (Critical, KeyExchange, "CLASSICAL_KEY_EXCHANGE"),
+                (Critical, Certificate, "WEAK_RSA_KEY"),
+                (Critical, Certificate, "WEAK_SIGNATURE"),
+                (Critical, Certificate, "RSA_EC_CERTIFICATE_KEY"),
+                (Warning, Protocol, "NO_TLS13"),
+                (Warning, Cipher, "CBC_MODE_CIPHER"),
+                (Warning, Cipher, "NO_FORWARD_SECRECY"),
+            ]
+        );
+    }
+}

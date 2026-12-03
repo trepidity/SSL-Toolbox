@@ -114,10 +114,7 @@ fn base64_decode(input: &str) -> Option<Vec<u8>> {
         let mut buf = [0u8; 4];
         let len = chunk.len();
         for (i, &byte) in chunk.iter().enumerate() {
-            buf[i] = match TABLE.iter().position(|&b| b == byte) {
-                Some(pos) => pos as u8,
-                None => return None,
-            };
+            buf[i] = TABLE.iter().position(|&b| b == byte)? as u8;
         }
         if len >= 2 {
             output.push((buf[0] << 2) | (buf[1] >> 4));

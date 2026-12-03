@@ -492,6 +492,9 @@ fn sample_verification() -> ssl_toolbox_ops::ops::EndpointVerification {
             cipher_scan: Vec::new(),
             validation: None,
             chain_sent_out_of_order: false,
+            key_exchange_group: None,
+            pq_group_probes: Vec::new(),
+            assessment: Default::default(),
         },
         audit: ValidationAuditEntry {
             timestamp_secs: 1_704_067_200,
