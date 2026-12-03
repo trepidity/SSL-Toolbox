@@ -733,6 +733,9 @@ fn verify(
         port
     );
 
+    // EPV-ADR-021: a connection, upgrade or handshake failure exits 1 with or
+    // without `--fail-on`, so no caller reads it as success. The failure is
+    // already recorded in the validation log by ops.
     let result = ssl_toolbox_ops::run(OpRequest::VerifyEndpoint {
         protocol,
         host,
@@ -741,15 +744,7 @@ fn verify(
         full_scan,
         export_certs_dir: export_certs,
         ldap_config_test,
-    });
-
-    let result = match result {
-        Ok(result) => result,
-        // EPV-ADR-021: a connection, upgrade or handshake failure exits 1 with
-        // or without `--fail-on`, so no caller reads it as success. The failure is
-        // already recorded in the validation log by ops.
-        Err(error) => return Err(error),
-    };
+    })?;
 
     let OpOutcome::EndpointVerified(verification) = result.outcome else {
         unreachable!("VerifyEndpoint always yields EndpointVerified");
