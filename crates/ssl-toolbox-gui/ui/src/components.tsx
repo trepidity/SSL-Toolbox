@@ -528,25 +528,29 @@ export function CertChain({
   );
 }
 
+/** Shown for the chain check when it did not run (`--no-verify`, EPV-ADR-030). */
+const CHAIN_NOT_CHECKED = "not checked (--no-verify)";
+
 export function ValidationChecks({ validation }: { validation: CertValidation }) {
   const rows = [
     { label: "Hostname", result: validation.hostname_match },
     { label: "Expiry", result: validation.expiry_check },
     { label: "Chain of trust", result: validation.chain_valid },
-  ].filter((row) => row.result !== null);
-
-  if (rows.length === 0) {
-    return <span className="muted small">Certificate validation was not requested.</span>;
-  }
+  ]
+    // Hostname and expiry always run; only the chain check can be skipped.
+    .filter((row) => row.result !== null || row.label === "Chain of trust");
 
   return (
     <div className="checks">
       {rows.map(({ label, result }) => (
-        <div key={label} className={`check-row ${result!.passed ? "pass" : "fail"}`}>
-          <span className="mark">{result!.passed ? "✓" : "✗"}</span>
+        <div
+          key={label}
+          className={`check-row ${result === null ? "skipped" : result.passed ? "pass" : "fail"}`}
+        >
+          <span className="mark">{result === null ? "–" : result.passed ? "✓" : "✗"}</span>
           <div>
             <div>{label}</div>
-            <div className="detail">{result!.message}</div>
+            <div className="detail">{result === null ? CHAIN_NOT_CHECKED : result.message}</div>
           </div>
         </div>
       ))}

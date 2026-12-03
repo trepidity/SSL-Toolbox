@@ -152,7 +152,7 @@ enum Commands {
         host: String,
         #[arg(short, long, default_value = "443")]
         port: u16,
-        /// Skip certificate validation
+        /// Skip certificate chain (trust) validation
         #[arg(long)]
         no_verify: bool,
         /// Probe each protocol version against the locally testable cipher-suite set
@@ -174,7 +174,7 @@ enum Commands {
         host: String,
         #[arg(short, long, default_value = "636")]
         port: u16,
-        /// Skip certificate validation
+        /// Skip certificate chain (trust) validation
         #[arg(long)]
         no_verify: bool,
         /// Probe each protocol version against the locally testable cipher-suite set
@@ -208,7 +208,7 @@ enum Commands {
         host: String,
         #[arg(short, long, default_value = "587")]
         port: u16,
-        /// Skip certificate validation
+        /// Skip certificate chain (trust) validation
         #[arg(long)]
         no_verify: bool,
         /// Save results to a file
@@ -224,7 +224,7 @@ enum Commands {
         host: String,
         #[arg(short, long, default_value = "1433")]
         port: u16,
-        /// Skip certificate validation
+        /// Skip certificate chain (trust) validation
         #[arg(long)]
         no_verify: bool,
         /// Save results to a file
@@ -1934,6 +1934,31 @@ mod tests {
             help.contains("Exit with status 3 when the endpoint risk is at or above this level"),
             "{help}"
         );
+    }
+
+    /// EPV-ADR-030: every `--no-verify` flag reads "Skip certificate chain (trust)
+    /// validation".
+    #[test]
+    fn no_verify_help_text_names_chain_validation_only() {
+        use clap::CommandFactory;
+        let mut command = Cli::command();
+        for name in [
+            "verify-https",
+            "verify-ldaps",
+            "verify-smtp",
+            "verify-sql-server",
+        ] {
+            let help = command
+                .find_subcommand_mut(name)
+                .expect(name)
+                .render_long_help()
+                .to_string();
+            assert!(
+                help.contains("Skip certificate chain (trust) validation"),
+                "{name}: {help}"
+            );
+            assert!(!help.contains("Skip certificate validation"), "{name}");
+        }
     }
 
     /// EPV-SPEC-002: exit 3 iff `level >= threshold`; no flag never triggers.

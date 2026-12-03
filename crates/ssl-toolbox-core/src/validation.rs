@@ -30,16 +30,19 @@ fn hostname_matches(pattern: &str, hostname: &str) -> bool {
     false
 }
 
-/// Validate the peer certificate: hostname match, expiry, and chain validation.
-pub fn validate_peer_cert(ssl: &SslRef, hostname: &str) -> CertValidation {
+/// Validate the peer certificate: hostname match, expiry, and, when
+/// `check_chain` is set, chain (trust) validation. With `check_chain` false
+/// (`--no-verify`) `chain_valid` is `None`; the other two checks always run
+/// (EPV-ADR-030).
+pub fn validate_peer_cert(ssl: &SslRef, hostname: &str, check_chain: bool) -> CertValidation {
     let hostname_match = validate_hostname(ssl, hostname);
     let expiry_check = validate_expiry(ssl);
-    let chain_valid = validate_chain(ssl);
+    let chain_valid = check_chain.then(|| validate_chain(ssl));
 
     CertValidation {
         hostname_match: Some(hostname_match),
         expiry_check: Some(expiry_check),
-        chain_valid: Some(chain_valid),
+        chain_valid,
     }
 }
 

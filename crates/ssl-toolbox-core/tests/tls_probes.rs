@@ -29,9 +29,17 @@ const HOST: &str = "127.0.0.1";
 const HYBRID_GROUP: &str = "X25519MLKEM768";
 
 fn self_signed_rsa() -> (X509, PKey<Private>) {
+    // The CN is the loopback address the tests connect to, so the hostname
+    // check passes unless a test says otherwise.
+    self_signed_rsa_with(HOST, None)
+}
+
+/// A self-signed RSA-2048 certificate for `common_name`; `not_after` is a Unix
+/// timestamp (default: one day from now).
+fn self_signed_rsa_with(common_name: &str, not_after: Option<i64>) -> (X509, PKey<Private>) {
     let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
     let mut name = X509NameBuilder::new().unwrap();
-    name.append_entry_by_nid(Nid::COMMONNAME, "localhost")
+    name.append_entry_by_nid(Nid::COMMONNAME, common_name)
         .unwrap();
     let name = name.build();
     let mut serial = BigNum::new().unwrap();
@@ -47,9 +55,11 @@ fn self_signed_rsa() -> (X509, PKey<Private>) {
     builder
         .set_not_before(Asn1Time::days_from_now(0).unwrap().as_ref())
         .unwrap();
-    builder
-        .set_not_after(Asn1Time::days_from_now(1).unwrap().as_ref())
-        .unwrap();
+    let not_after = match not_after {
+        Some(timestamp) => Asn1Time::from_unix(timestamp).unwrap(),
+        None => Asn1Time::days_from_now(1).unwrap(),
+    };
+    builder.set_not_after(not_after.as_ref()).unwrap();
     builder.sign(&key, MessageDigest::sha256()).unwrap();
     (builder.build(), key)
 }
@@ -65,6 +75,14 @@ struct TestServer {
 impl TestServer {
     fn start(configure: impl FnOnce(&mut SslContextBuilder)) -> Self {
         let (cert, key) = self_signed_rsa();
+        Self::start_with_cert(cert, key, configure)
+    }
+
+    fn start_with_cert(
+        cert: X509,
+        key: PKey<Private>,
+        configure: impl FnOnce(&mut SslContextBuilder),
+    ) -> Self {
         let mut builder = SslContext::builder(SslMethod::tls_server()).unwrap();
         builder.set_certificate(&cert).unwrap();
         builder.set_private_key(&key).unwrap();
@@ -371,7 +389,7 @@ fn default_check_probes_pq_groups_without_full_scan() {
     assert!(!result.assessment.risk.at_risk);
     assert_eq!(
         result.assessment.risk.reasons,
-        vec!["INTERIM_CERTIFICATE_KEY leaf localhost".to_string()]
+        vec!["INTERIM_CERTIFICATE_KEY leaf 127.0.0.1".to_string()]
     );
 }
 
@@ -463,6 +481,11 @@ fn smtp_result_uses_standard_cipher_name_and_records_group() {
     assert_eq!(result.key_exchange_group.as_deref(), Some(HYBRID_GROUP));
     assert_eq!(result.assessment.pq.key_exchange, PqStatus::Hybrid);
     assert!(result.pq_group_probes.is_empty());
+    // EPV-ADR-030: no chain validation requested, hostname and expiry still run.
+    let validation = result.validation.expect("validation is Some");
+    assert!(validation.hostname_match.is_some());
+    assert!(validation.expiry_check.is_some());
+    assert!(validation.chain_valid.is_none());
 }
 
 /// EPV-ADR-008: an endpoint the default client cannot reach is still assessed.
@@ -683,4 +706,56 @@ fn tls13_and_static_rsa_record_no_peer_temp_key_bits() {
     });
     let result = connect_and_check(HOST, rsa.port, false, false).unwrap();
     assert_eq!(result.peer_temp_key_bits, None);
+}
+
+fn certificate_invalid_subjects(result: &ssl_toolbox_core::TlsCheckResult) -> Vec<&str> {
+    result
+        .assessment
+        .findings
+        .iter()
+        .filter(|finding| finding.code == "CERTIFICATE_INVALID")
+        .map(|finding| finding.subject.as_str())
+        .collect()
+}
+
+/// EPV-ADR-030: with validation not requested for the chain (`--no-verify`),
+/// hostname and expiry are still checked and reported; the chain check is absent.
+#[test]
+fn no_verify_skips_the_chain_check_only() {
+    let (cert, key) = self_signed_rsa_with("other.example", None);
+    let server = TestServer::start_with_cert(cert, key, |b| tls13_with_groups(b, HYBRID_GROUP));
+
+    let skipped = connect_and_check(HOST, server.port, false, false).unwrap();
+    let validation = skipped.validation.as_ref().expect("validation is Some");
+    assert!(!validation.hostname_match.as_ref().unwrap().passed);
+    assert!(validation.expiry_check.as_ref().unwrap().passed);
+    assert!(validation.chain_valid.is_none());
+    assert_eq!(certificate_invalid_subjects(&skipped), vec!["hostname"]);
+
+    let verified = connect_and_check(HOST, server.port, true, false).unwrap();
+    let validation = verified.validation.as_ref().unwrap();
+    assert!(!validation.chain_valid.as_ref().unwrap().passed);
+    assert_eq!(
+        certificate_invalid_subjects(&verified),
+        vec!["hostname", "chain"]
+    );
+}
+
+/// EPV-ADR-030 / EPV-SPEC-106 V-1: an expired certificate is reported under
+/// `--no-verify`, for expiry but not for chain.
+#[test]
+fn no_verify_reports_an_expired_certificate() {
+    let two_days_ago = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+        - 2 * 86_400;
+    let (cert, key) = self_signed_rsa_with(HOST, Some(two_days_ago));
+    let server = TestServer::start_with_cert(cert, key, |b| tls13_with_groups(b, HYBRID_GROUP));
+
+    let result = connect_and_check(HOST, server.port, false, false).unwrap();
+
+    assert_eq!(certificate_invalid_subjects(&result), vec!["expiry"]);
+    assert!(result.validation.unwrap().chain_valid.is_none());
+    assert_eq!(result.assessment.risk.level, RiskLevel::AtRisk);
 }

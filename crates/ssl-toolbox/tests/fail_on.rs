@@ -40,8 +40,9 @@ impl TestServer {
     fn start(groups: Option<&str>) -> Self {
         let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
         let mut name = X509NameBuilder::new().unwrap();
-        name.append_entry_by_nid(Nid::COMMONNAME, "localhost")
-            .unwrap();
+        // The loopback address the tests connect to: `--no-verify` still checks the
+        // hostname (EPV-ADR-030), so the CN must match it.
+        name.append_entry_by_nid(Nid::COMMONNAME, HOST).unwrap();
         let name = name.build();
         let mut serial = BigNum::new().unwrap();
         serial.rand(64, MsbOption::MAYBE_ZERO, false).unwrap();
@@ -145,6 +146,9 @@ fn fail_on_at_risk_exits_3_for_an_at_risk_endpoint_and_default_exits_0() {
     assert_eq!(flagged.status.code(), Some(3), "{}", stdout(&flagged));
     // The report is still rendered in full before the exit.
     assert!(stdout(&flagged).contains("Verdict:        AT RISK"));
+    // EPV-ADR-030: `--no-verify` leaves the chain unchecked, and says so.
+    assert!(stdout(&flagged).contains("Chain Valid:     not checked (--no-verify)"));
+    assert!(stdout(&flagged).contains("Hostname Match: Pass"));
 
     let default = verify_https("default", server.port, &[]);
     assert_eq!(default.status.code(), Some(0), "{}", stdout(&default));

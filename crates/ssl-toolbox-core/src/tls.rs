@@ -301,7 +301,9 @@ fn probe_groups(host: &str, port: u16, negotiated: Option<&str>) -> Vec<KeyExcha
         .collect()
 }
 
-/// Connect to a TLS endpoint, extract cipher/cert/version info, and optionally validate.
+/// Connect to a TLS endpoint, extract cipher/cert/version info and validate the
+/// certificate. `verify` turns on chain (trust) validation; the hostname and
+/// expiry checks always run (EPV-ADR-030).
 pub fn connect_and_check(
     host: &str,
     port: u16,
@@ -391,11 +393,9 @@ fn build_result_from_tls_stream<S: Read + Write>(
         .map(|cert| x509_to_pem_string(cert.as_ref()))
         .collect::<Result<Vec<_>>>()?;
 
-    let validation = if verify {
-        Some(validate_peer_cert(ssl, host))
-    } else {
-        None
-    };
+    // `verify` is the chain (trust) check only; hostname and expiry always run
+    // (EPV-ADR-030).
+    let validation = Some(validate_peer_cert(ssl, host, verify));
 
     Ok(TlsCheckResult {
         host: host.to_string(),

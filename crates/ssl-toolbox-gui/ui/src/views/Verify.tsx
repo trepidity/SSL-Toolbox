@@ -167,7 +167,7 @@ export function VerifyView({ protocol }: { protocol: EndpointProtocol }) {
             />
           </Field>
           <Checkbox
-            label="Validate certificate (hostname, expiry, chain)"
+            label="Validate certificate chain (trust)"
             checked={verify}
             onChange={setVerify}
           />

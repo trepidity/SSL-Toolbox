@@ -638,6 +638,11 @@ fn render_validation(validation: &CertValidation, output: &mut String) {
             marker, label, chain.message
         );
         write_validation_line(output, chain.passed, line);
+    } else {
+        // EPV-ADR-030: `--no-verify` leaves the chain check out; say so rather
+        // than leave a gap that reads as a pass.
+        let line = "│  [ ] Chain Valid:     not checked (--no-verify)".to_string();
+        write_validation_line(output, true, line);
     }
 
     writeln!(
@@ -1168,6 +1173,27 @@ mod tests {
         );
         assert_eq!(strip_ansi("plain \u{2713} text"), "plain \u{2713} text");
         assert_eq!(strip_ansi("trailing \x1b"), "trailing ");
+    }
+
+    /// EPV-ADR-030: an unchecked chain is rendered as such, not omitted.
+    #[test]
+    fn render_validation_shows_an_unchecked_chain_as_not_checked() {
+        let pass = |message: &str| {
+            Some(ValidationResult {
+                passed: true,
+                message: message.to_string(),
+            })
+        };
+        let validation = CertValidation {
+            hostname_match: pass("matches CN"),
+            expiry_check: pass("valid"),
+            chain_valid: None,
+        };
+        let mut rendered = String::new();
+        render_validation(&validation, &mut rendered);
+        assert!(rendered.contains("[+] Hostname Match: Pass (matches CN)"));
+        assert!(rendered.contains("[ ] Chain Valid:     not checked (--no-verify)"));
+        assert!(!rendered.contains("\x1b["), "not rendered as a failure");
     }
 
     #[test]

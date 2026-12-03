@@ -2433,6 +2433,39 @@ mod tests {
         );
     }
 
+    /// EPV-ADR-030: `--no-verify` leaves `chain_valid` unset but the hostname and
+    /// expiry checks still count; an absent chain check never fires.
+    #[test]
+    fn chain_not_checked_still_reports_hostname_and_expiry_failures() {
+        let failed = |message: &str| {
+            Some(ValidationResult {
+                passed: false,
+                message: message.to_string(),
+            })
+        };
+        let mut result = modern_result();
+        result.validation = Some(CertValidation {
+            hostname_match: failed("hostname \"a\" does not match certificate"),
+            expiry_check: failed("expired"),
+            chain_valid: None,
+        });
+        let assessment = assess(&result);
+        let invalid: Vec<(&str, &str)> = assessment
+            .findings
+            .iter()
+            .filter(|f| f.code == "CERTIFICATE_INVALID")
+            .map(|f| (f.subject.as_str(), f.message.as_str()))
+            .collect();
+        assert_eq!(
+            invalid,
+            vec![
+                ("hostname", "hostname \"a\" does not match certificate"),
+                ("expiry", "expired"),
+            ]
+        );
+        assert_eq!(assessment.risk.level, RiskLevel::AtRisk);
+    }
+
     #[test]
     fn verdict_reasons_list_only_the_deciding_severity_in_finding_order() {
         // Critical (decides) + Warning + Info.
