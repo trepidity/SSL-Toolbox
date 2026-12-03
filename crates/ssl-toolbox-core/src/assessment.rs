@@ -12,6 +12,7 @@ use crate::{
 };
 use std::cmp::Reverse;
 
+const LABEL_SSL30: &str = "SSL 3.0";
 const LABEL_TLS10: &str = "TLS 1.0";
 const LABEL_TLS11: &str = "TLS 1.1";
 const LABEL_TLS13: &str = "TLS 1.3";
@@ -125,6 +126,20 @@ fn finding(
 
 // ---- protocol ----
 
+/// EPV-ADR-026: the label findings use for a protocol, from OpenSSL's
+/// `version_str` (`SSLv3`, `TLSv1`, `TLSv1.2`, ...). Any other string, including
+/// a label that is already normalised, is returned unchanged.
+fn protocol_label(protocol: &str) -> &str {
+    match protocol {
+        "SSLv3" => LABEL_SSL30,
+        "TLSv1" | "TLSv1.0" => LABEL_TLS10,
+        "TLSv1.1" => LABEL_TLS11,
+        "TLSv1.2" => "TLS 1.2",
+        "TLSv1.3" => LABEL_TLS13,
+        other => other,
+    }
+}
+
 fn protocol_supported(result: &TlsCheckResult, label: &str) -> bool {
     result
         .version_support
@@ -135,7 +150,7 @@ fn protocol_supported(result: &TlsCheckResult, label: &str) -> bool {
 fn protocol_findings(result: &TlsCheckResult, findings: &mut Vec<SecurityFinding>) {
     if result.version_support.is_empty() {
         let legacy = match result.cipher.protocol.as_str() {
-            "SSLv3" => Some("SSLv3"),
+            "SSLv3" => Some(LABEL_SSL30),
             "TLSv1" | "TLSv1.0" => Some(LABEL_TLS10),
             "TLSv1.1" => Some(LABEL_TLS11),
             _ => None,
@@ -347,7 +362,7 @@ fn cipher_findings(result: &TlsCheckResult, findings: &mut Vec<SecurityFinding>)
 
 fn suite_findings(cipher: &CipherInfo, protocol: &str) -> Vec<SecurityFinding> {
     let suite = SuiteName::new(&cipher.name);
-    let subject = format!("{} ({})", cipher.name, protocol);
+    let subject = format!("{} ({})", cipher.name, protocol_label(protocol));
     let mut out = Vec::new();
     let mut add = |code: &str, severity: FindingSeverity, message: &str| {
         out.push(finding(
@@ -992,7 +1007,7 @@ mod tests {
                     "WEAK_CIPHER",
                     Critical,
                     Cipher,
-                    "TLS_RSA_WITH_3DES_EDE_CBC_SHA (TLSv1.2)"
+                    "TLS_RSA_WITH_3DES_EDE_CBC_SHA (TLS 1.2)"
                 ),
                 ("CLASSICAL_KEY_EXCHANGE", Critical, KeyExchange, "RSA"),
                 ("NO_TLS13", Warning, Protocol, "TLS 1.3"),
@@ -1000,13 +1015,13 @@ mod tests {
                     "CBC_MODE_CIPHER",
                     Warning,
                     Cipher,
-                    "TLS_RSA_WITH_3DES_EDE_CBC_SHA (TLSv1.2)"
+                    "TLS_RSA_WITH_3DES_EDE_CBC_SHA (TLS 1.2)"
                 ),
                 (
                     "NO_FORWARD_SECRECY",
                     Warning,
                     Cipher,
-                    "TLS_RSA_WITH_3DES_EDE_CBC_SHA (TLSv1.2)"
+                    "TLS_RSA_WITH_3DES_EDE_CBC_SHA (TLS 1.2)"
                 ),
             ]
         );
@@ -1171,7 +1186,7 @@ mod tests {
                     "CBC_MODE_CIPHER",
                     Warning,
                     Cipher,
-                    "ECDHE-RSA-AES128-SHA (TLSv1.2)"
+                    "ECDHE-RSA-AES128-SHA (TLS 1.2)"
                 ),
                 ("CBC_MODE_CIPHER", Warning, Cipher, "AES128-SHA (TLS 1.0)"),
                 (
@@ -1209,7 +1224,7 @@ mod tests {
     #[test]
     fn legacy_protocol_from_negotiated_version_when_no_probe() {
         for (negotiated, subject) in [
-            ("SSLv3", "SSLv3"),
+            ("SSLv3", "SSL 3.0"),
             ("TLSv1", "TLS 1.0"),
             ("TLSv1.1", "TLS 1.1"),
         ] {
@@ -1442,6 +1457,39 @@ mod tests {
                 .iter()
                 .any(|f| f.code == "NO_TLS13")
         );
+    }
+
+    /// EPV-ADR-026: finding subjects name protocols `SSL 3.0`..`TLS 1.3`, not
+    /// OpenSSL's `SSLv3`/`TLSv1.2` strings.
+    #[test]
+    fn negotiated_suite_subjects_use_normalised_protocol_labels() {
+        for (openssl, label) in [
+            ("SSLv3", "SSL 3.0"),
+            ("TLSv1", "TLS 1.0"),
+            ("TLSv1.0", "TLS 1.0"),
+            ("TLSv1.1", "TLS 1.1"),
+            ("TLSv1.2", "TLS 1.2"),
+            ("TLSv1.3", "TLS 1.3"),
+            ("QUIC", "QUIC"),
+        ] {
+            let mut result = modern_result();
+            result.cipher = CipherInfo {
+                name: "ECDHE-RSA-AES128-SHA".to_string(),
+                bits: 128,
+                protocol: openssl.to_string(),
+            };
+            let subjects: Vec<String> = assess(&result)
+                .findings
+                .into_iter()
+                .filter(|f| f.code == "CBC_MODE_CIPHER")
+                .map(|f| f.subject)
+                .collect();
+            assert_eq!(
+                subjects,
+                vec![format!("ECDHE-RSA-AES128-SHA ({label})")],
+                "{openssl}"
+            );
+        }
     }
 
     // ---- EPV-REQ-002 key exchange ----
@@ -2415,7 +2463,7 @@ mod tests {
             risk.reasons,
             vec![
                 "NO_TLS13 TLS 1.3".to_string(),
-                "CBC_MODE_CIPHER ECDHE-RSA-AES128-SHA (TLSv1.2)".to_string(),
+                "CBC_MODE_CIPHER ECDHE-RSA-AES128-SHA (TLS 1.2)".to_string(),
                 "INTERIM_CERTIFICATE_KEY leaf leaf".to_string(),
             ]
         );
