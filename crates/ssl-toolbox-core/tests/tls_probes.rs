@@ -21,7 +21,7 @@ use ssl_toolbox_core::{
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -111,6 +111,34 @@ impl Drop for TestServer {
             let _ = handle.join();
         }
     }
+}
+
+/// A server that drops the first `fail_first` connections before any TLS (a
+/// transient failure) and then serves TLS from `configure`. Returns the server
+/// and a counter of every accepted connection.
+fn flaky_server(
+    fail_first: usize,
+    configure: impl FnOnce(&mut SslContextBuilder),
+) -> (TestServer, Arc<AtomicUsize>) {
+    let (cert, key) = self_signed_rsa();
+    let mut builder = SslContext::builder(SslMethod::tls_server()).unwrap();
+    builder.set_certificate(&cert).unwrap();
+    builder.set_private_key(&key).unwrap();
+    configure(&mut builder);
+    let ctx = builder.build();
+    let connections = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&connections);
+    let server = TestServer::serve(move |stream| {
+        let seen = counter.fetch_add(1, Ordering::SeqCst) + 1;
+        // The accept loop's own shutdown poke is not a client connection, so
+        // tests read the counter before the server is dropped.
+        if seen <= fail_first {
+            drop(stream);
+            return;
+        }
+        let _ = Ssl::new(&ctx).unwrap().accept(stream);
+    });
+    (server, connections)
 }
 
 fn legacy_level0(builder: &mut SslContextBuilder, version: SslVersion, ciphers: &str) {
@@ -527,4 +555,93 @@ fn unreachable_endpoint_returns_the_original_default_handshake_error() {
     let error = connect_and_check(HOST, port, false, false).unwrap_err();
 
     assert_eq!(error.to_string(), "Failed to connect to endpoint");
+}
+
+/// EPV-ADR-023: a transient default-handshake failure is retried with the
+/// default profile; the successful retry is assessed with no legacy finding.
+#[test]
+fn transient_default_failure_is_retried_and_is_not_legacy_only() {
+    let (server, _) = flaky_server(1, |b| tls13_with_groups(b, HYBRID_GROUP));
+
+    let result = connect_and_check(HOST, server.port, false, false).unwrap();
+
+    assert_eq!(result.cipher.protocol, "TLSv1.3");
+    assert!(
+        !result
+            .assessment
+            .findings
+            .iter()
+            .any(|finding| finding.code == "LEGACY_ONLY_ENDPOINT"),
+        "{:?}",
+        result.assessment.findings
+    );
+}
+
+/// EPV-ADR-023: only when the default profile fails twice does the fallback run
+/// and `LEGACY_ONLY_ENDPOINT` apply.
+#[test]
+fn legacy_only_endpoint_requires_two_default_failures() {
+    let (server, _) = flaky_server(2, |b| tls13_with_groups(b, HYBRID_GROUP));
+
+    let result = connect_and_check(HOST, server.port, false, false).unwrap();
+
+    assert!(
+        result
+            .assessment
+            .findings
+            .iter()
+            .any(|finding| finding.code == "LEGACY_ONLY_ENDPOINT")
+    );
+}
+
+/// EPV-ADR-024: a negotiated TLS 1.3 session proves TLS 1.3 support and the
+/// negotiated group is recorded supported, with no handshake for either. One
+/// default handshake, three version probes (TLS 1.0-1.2), five group probes.
+#[test]
+fn negotiated_tls13_and_group_are_recorded_without_probe_handshakes() {
+    let (server, connections) = flaky_server(0, |b| tls13_with_groups(b, HYBRID_GROUP));
+
+    let result = connect_and_check(HOST, server.port, false, false).unwrap();
+
+    assert_eq!(
+        version_pairs(&result.version_support),
+        vec![
+            ("TLS 1.0", false),
+            ("TLS 1.1", false),
+            ("TLS 1.2", false),
+            ("TLS 1.3", true),
+        ]
+    );
+    let probes: Vec<(&str, bool)> = result
+        .pq_group_probes
+        .iter()
+        .map(|probe| (probe.group.as_str(), probe.supported))
+        .collect();
+    assert_eq!(
+        probes,
+        PQ_GROUPS_IN_ORDER
+            .iter()
+            .map(|group| (*group, *group == HYBRID_GROUP))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(connections.load(Ordering::SeqCst), 1 + 3 + 5);
+    assert!(
+        !result
+            .assessment
+            .findings
+            .iter()
+            .any(|finding| finding.code == "NO_TLS13")
+    );
+}
+
+/// EPV-ADR-024: a negotiated classical group is not a PQ probe target, so all
+/// six probes still run.
+#[test]
+fn negotiated_classical_group_still_runs_every_group_probe() {
+    let (server, connections) = flaky_server(0, |b| tls13_with_groups(b, "x25519"));
+
+    let result = connect_and_check(HOST, server.port, false, false).unwrap();
+
+    assert_eq!(result.pq_group_probes.len(), PQ_GROUPS_IN_ORDER.len());
+    assert_eq!(connections.load(Ordering::SeqCst), 1 + 3 + 6);
 }

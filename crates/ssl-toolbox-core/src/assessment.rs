@@ -154,7 +154,8 @@ fn protocol_findings(result: &TlsCheckResult, findings: &mut Vec<SecurityFinding
             findings.push(legacy_protocol_finding(label));
         }
     }
-    if !protocol_supported(result, LABEL_TLS13) {
+    // EPV-ADR-024: a negotiated TLS 1.3 session proves support.
+    if result.cipher.protocol != "TLSv1.3" && !protocol_supported(result, LABEL_TLS13) {
         findings.push(no_tls13_finding());
     }
 }
@@ -1404,6 +1405,25 @@ mod tests {
                 ),
                 ("PQ_KEY_EXCHANGE", Info, KeyExchange, HYBRID_GROUP),
             ]
+        );
+    }
+
+    /// EPV-ADR-024: a negotiated TLS 1.3 session proves support even if the
+    /// version probe said otherwise.
+    #[test]
+    fn negotiated_tls13_overrides_a_failed_tls13_probe() {
+        let mut result = modern_result();
+        result.version_support = versions(false, false, false, false);
+        let assessment = assess(&result);
+        assert!(!assessment.findings.iter().any(|f| f.code == "NO_TLS13"));
+
+        // Negotiated TLS 1.2 with the same probe result still warns.
+        result.cipher.protocol = "TLSv1.2".to_string();
+        assert!(
+            assess(&result)
+                .findings
+                .iter()
+                .any(|f| f.code == "NO_TLS13")
         );
     }
 

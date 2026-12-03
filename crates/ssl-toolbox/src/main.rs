@@ -1696,7 +1696,10 @@ mod tests {
                 fail_on,
                 export_certs,
             } => {
-                assert_eq!(fail_on, None, "exit codes are unchanged unless opted in");
+                assert_eq!(
+                    fail_on, None,
+                    "findings never change the exit code unless opted in"
+                );
                 assert_eq!(host, "example.com");
                 assert_eq!(port, 443);
                 assert!(!no_verify);

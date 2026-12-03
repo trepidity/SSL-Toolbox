@@ -192,6 +192,17 @@ fn legacy_fallback_handshake(host: &str, port: u16) -> Result<openssl::ssl::SslS
     handshake(host, port, builder)
 }
 
+/// The default handshake, retried once on failure (EPV-ADR-023); the second
+/// error is dropped in favour of the first.
+fn default_handshake_with_retry(
+    host: &str,
+    port: u16,
+) -> Result<openssl::ssl::SslStream<TcpStream>> {
+    perform_tls_handshake(host, port, None, None, false).or_else(|first_error| {
+        perform_tls_handshake(host, port, None, None, false).map_err(|_| first_error)
+    })
+}
+
 fn handshake(
     host: &str,
     port: u16,
@@ -235,16 +246,24 @@ fn socket_addr_target(host: &str, port: u16) -> String {
 /// Runs at security level 0 with a permissive cipher list so TLS 1.0/1.1 and weak
 /// suites are detected rather than refused by this client (EPV-ADR-003).
 pub fn probe_tls_versions(host: &str, port: u16) -> Vec<TlsVersionProbeResult> {
+    probe_versions(host, port, None)
+}
+
+/// [`probe_tls_versions`], except that `proven` (a profile label the default
+/// handshake already negotiated) is recorded supported without a handshake
+/// (EPV-ADR-024).
+fn probe_versions(host: &str, port: u16, proven: Option<&str>) -> Vec<TlsVersionProbeResult> {
     let mut results = Vec::new();
     for profile in protocol_scan_profiles() {
-        let supported = probe_builder(profile.version)
-            .and_then(|mut builder| {
-                builder
-                    .set_cipher_list(PROBE_CIPHER_LIST)
-                    .context("Failed to set probe cipher list")?;
-                handshake(host, port, builder)
-            })
-            .is_ok();
+        let supported = proven == Some(profile.label)
+            || probe_builder(profile.version)
+                .and_then(|mut builder| {
+                    builder
+                        .set_cipher_list(PROBE_CIPHER_LIST)
+                        .context("Failed to set probe cipher list")?;
+                    handshake(host, port, builder)
+                })
+                .is_ok();
         results.push(TlsVersionProbeResult {
             label: profile.label.to_string(),
             supported,
@@ -257,9 +276,21 @@ pub fn probe_tls_versions(host: &str, port: u16) -> Vec<TlsVersionProbeResult> {
 ///
 /// A group the vendored OpenSSL does not know is omitted from the result.
 pub fn probe_pq_groups(host: &str, port: u16) -> Vec<KeyExchangeGroupProbe> {
+    probe_groups(host, port, None)
+}
+
+/// [`probe_pq_groups`], except that `negotiated` (the group the default
+/// handshake selected) is recorded supported without a handshake (EPV-ADR-024).
+fn probe_groups(host: &str, port: u16, negotiated: Option<&str>) -> Vec<KeyExchangeGroupProbe> {
     PQ_GROUPS
         .iter()
         .filter_map(|group| {
+            if negotiated.is_some_and(|known| known.eq_ignore_ascii_case(group)) {
+                return Some(KeyExchangeGroupProbe {
+                    group: (*group).to_string(),
+                    supported: true,
+                });
+            }
             let mut builder = probe_builder(SslVersion::TLS1_3).ok()?;
             builder.set_groups_list(group).ok()?;
             Some(KeyExchangeGroupProbe {
@@ -279,8 +310,10 @@ pub fn connect_and_check(
 ) -> Result<TlsCheckResult> {
     // Default handshake (let OpenSSL negotiate best available)
     // Always connect without verification for probing; we do validation separately
-    let (ssl_stream, legacy_only) = match perform_tls_handshake(host, port, None, None, false) {
+    let (ssl_stream, legacy_only) = match default_handshake_with_retry(host, port) {
         Ok(stream) => (stream, false),
+        // EPV-ADR-023: only a second default failure reaches the probe-profile
+        // fallback, and only then is the endpoint legacy-only.
         Err(default_error) => match legacy_fallback_handshake(host, port) {
             Ok(stream) => (stream, true),
             // Both failed: report the default handshake's error.
@@ -290,14 +323,17 @@ pub fn connect_and_check(
 
     let mut result = build_result_from_tls_stream(&ssl_stream, host, port, verify)?;
 
-    let version_support = probe_tls_versions(host, port);
+    // A negotiated TLS 1.3 session proves TLS 1.3 support and its group is
+    // supported, so neither is probed again (EPV-ADR-024).
+    let negotiated_tls13 = result.cipher.protocol == "TLSv1.3";
+    let version_support = probe_versions(host, port, negotiated_tls13.then_some("TLS 1.3"));
     let tls13_supported = version_support
         .iter()
         .any(|probe| probe.label == "TLS 1.3" && probe.supported);
     // Group probes are cheap and answer the PQ question, so they run on every
     // check (EPV-ADR-010); the ~40-handshake cipher scan stays full-scan only.
     let pq_group_probes = if tls13_supported {
-        probe_pq_groups(host, port)
+        probe_groups(host, port, result.key_exchange_group.as_deref())
     } else {
         Vec::new()
     };
