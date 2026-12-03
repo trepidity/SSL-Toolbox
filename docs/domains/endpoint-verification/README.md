@@ -35,4 +35,4 @@ Prefix `EPV`. TLS endpoint verification (HTTPS, LDAPS, SMTP, SQL Server): probes
 
 | ID | Title | Status | Summary |
 | --- | --- | --- | --- |
-| [EPV-EFF-001](efforts/eff-001-crypto-assessment.md) | Weak-crypto and post-quantum readiness checks for endpoint verification | open | Weak-cipher and PQ checks in verify-* |
+| [EPV-EFF-001](efforts/eff-001-crypto-assessment.md) | Weak-crypto and post-quantum readiness checks for endpoint verification | building | Weak-cipher and PQ checks in verify-* |
