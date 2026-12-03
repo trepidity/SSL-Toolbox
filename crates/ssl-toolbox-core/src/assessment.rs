@@ -426,8 +426,10 @@ fn supported_probe_groups(probes: &[KeyExchangeGroupProbe]) -> impl Iterator<Ite
         .map(|probe| probe.group.as_str())
 }
 
-/// Status and detail of the key exchange: the best of the negotiated group and
-/// every supported probe group.
+/// Status and detail of the key exchange (EPV-ADR-022). When the default
+/// handshake negotiated a group, its classification is the status and the
+/// probe-accepted groups are capability, kept in the detail. With no negotiated
+/// group, the status is the best of the suite rule and every supported probe.
 fn key_exchange_status(result: &TlsCheckResult) -> (PqStatus, String) {
     let group = result.key_exchange_group.as_deref();
 
@@ -449,8 +451,10 @@ fn key_exchange_status(result: &TlsCheckResult) -> (PqStatus, String) {
     let extra: Vec<&str> = supported_probe_groups(&result.pq_group_probes)
         .filter(|probe| Some(*probe) != group)
         .collect();
-    for probe in &extra {
-        status = better(status, group_status(probe));
+    if group.is_none() {
+        for probe in &extra {
+            status = better(status, group_status(probe));
+        }
     }
     if !extra.is_empty() {
         detail.push_str("; server also accepts ");
@@ -484,6 +488,25 @@ fn is_cnsa_grade_group(group: &str) -> bool {
         .any(|cnsa| group.eq_ignore_ascii_case(cnsa))
 }
 
+/// EPV-ADR-022: a classical negotiated group next to accepted PQ probe groups
+/// says so, so the finding explains why the status is not Hybrid.
+fn with_selected_suffix(result: &TlsCheckResult, message: &str) -> String {
+    let Some(negotiated) = result.key_exchange_group.as_deref() else {
+        return message.to_string();
+    };
+    let accepted: Vec<&str> = supported_probe_groups(&result.pq_group_probes)
+        .filter(|probe| *probe != negotiated && group_status(probe) != PqStatus::Vulnerable)
+        .collect();
+    if accepted.is_empty() {
+        return message.to_string();
+    }
+    format!(
+        "{}; the server accepts {} but selected {negotiated} for a client offering both.",
+        message.trim_end_matches('.'),
+        accepted.join(", ")
+    )
+}
+
 fn key_exchange_findings(
     result: &TlsCheckResult,
     status: PqStatus,
@@ -503,23 +526,26 @@ fn key_exchange_findings(
                 .key_exchange_group
                 .as_deref()
                 .is_some_and(is_interim_group);
-            if interim {
-                findings.push(finding(
+            let (code, severity, base) = if interim {
+                (
                     "INTERIM_KEY_EXCHANGE",
                     FindingSeverity::Warning,
-                    FindingCategory::KeyExchange,
-                    subject,
                     "Key exchange relies on an interim-tier elliptic-curve or finite-field group (P-384, P-521 or FFDH 3072+) and is not post-quantum safe; migrate to ML-KEM.",
-                ));
+                )
             } else {
-                findings.push(finding(
+                (
                     "CLASSICAL_KEY_EXCHANGE",
                     FindingSeverity::Critical,
-                    FindingCategory::KeyExchange,
-                    subject,
                     "Key exchange relies on classical RSA/elliptic-curve/finite-field cryptography and is not post-quantum safe.",
-                ));
-            }
+                )
+            };
+            findings.push(finding(
+                code,
+                severity,
+                FindingCategory::KeyExchange,
+                subject,
+                with_selected_suffix(result, base),
+            ));
         }
         PqStatus::Hybrid | PqStatus::PostQuantum => {
             let mut groups: Vec<&str> = Vec::new();
@@ -1490,50 +1516,105 @@ mod tests {
         }
     }
 
+    fn probe(group: &str, supported: bool) -> KeyExchangeGroupProbe {
+        KeyExchangeGroupProbe {
+            group: group.to_string(),
+            supported,
+        }
+    }
+
+    /// EPV-ADR-022: the negotiated group governs status; probe-accepted PQ groups
+    /// are capability, kept in the detail and named in the tier finding.
     #[test]
-    fn probes_add_groups_and_status_is_best_of() {
+    fn negotiated_classical_group_governs_status_over_accepted_pq_probes() {
         let mut result = modern_result();
         result.key_exchange_group = Some("x25519".to_string());
         result.pq_group_probes = vec![
-            KeyExchangeGroupProbe {
-                group: HYBRID_GROUP.to_string(),
-                supported: true,
-            },
-            KeyExchangeGroupProbe {
-                group: "SecP256r1MLKEM768".to_string(),
-                supported: false,
-            },
-            KeyExchangeGroupProbe {
-                group: "MLKEM768".to_string(),
-                supported: false,
-            },
+            probe(HYBRID_GROUP, true),
+            probe("SecP256r1MLKEM768", false),
+            probe("MLKEM768", false),
         ];
         let assessment = assess(&result);
-        assert_eq!(assessment.pq.key_exchange, PqStatus::Hybrid);
+        assert_eq!(assessment.pq.key_exchange, PqStatus::Vulnerable);
         assert_eq!(
             assessment.pq.key_exchange_detail,
             "x25519; server also accepts X25519MLKEM768"
         );
         assert_eq!(
             summary(&assessment),
-            vec![("PQ_KEY_EXCHANGE", Info, KeyExchange, HYBRID_GROUP)]
+            vec![("CLASSICAL_KEY_EXCHANGE", Critical, KeyExchange, "x25519")]
         );
+        assert!(
+            assessment.findings[0].message.ends_with(
+                "the server accepts X25519MLKEM768 but selected x25519 for a client offering both."
+            ),
+            "{}",
+            assessment.findings[0].message
+        );
+        assert_eq!(assessment.risk.level, RiskLevel::AtRisk);
+        assert!(!assessment.pq.pq_safe);
 
-        result.pq_group_probes = vec![
-            KeyExchangeGroupProbe {
-                group: HYBRID_GROUP.to_string(),
-                supported: true,
-            },
-            KeyExchangeGroupProbe {
-                group: "MLKEM768".to_string(),
-                supported: true,
-            },
-        ];
+        // A pure ML-KEM probe is capability too; the status stays classical.
+        result.pq_group_probes = vec![probe(HYBRID_GROUP, true), probe("MLKEM768", true)];
+        let assessment = assess(&result);
+        assert_eq!(assessment.pq.key_exchange, PqStatus::Vulnerable);
+        assert_eq!(
+            assessment.pq.key_exchange_detail,
+            "x25519; server also accepts X25519MLKEM768, MLKEM768"
+        );
+        assert_eq!(
+            summary(&assessment),
+            vec![("CLASSICAL_KEY_EXCHANGE", Critical, KeyExchange, "x25519")]
+        );
+        assert!(
+            assessment.findings[0]
+                .message
+                .ends_with("the server accepts X25519MLKEM768, MLKEM768 but selected x25519 for a client offering both."),
+            "{}",
+            assessment.findings[0].message
+        );
+    }
+
+    #[test]
+    fn negotiated_interim_group_stays_interim_when_pq_probe_accepted() {
+        let mut result = modern_result();
+        result.key_exchange_group = Some("secp384r1".to_string());
+        result.pq_group_probes = vec![probe(HYBRID_GROUP, true)];
+        let assessment = assess(&result);
+        assert_eq!(assessment.pq.key_exchange, PqStatus::Vulnerable);
+        assert_eq!(
+            summary(&assessment),
+            vec![("INTERIM_KEY_EXCHANGE", Warning, KeyExchange, "secp384r1")]
+        );
+        assert!(
+            assessment.findings[0].message.ends_with(
+                "the server accepts X25519MLKEM768 but selected secp384r1 for a client offering both."
+            ),
+            "{}",
+            assessment.findings[0].message
+        );
+        assert_eq!(assessment.risk.level, RiskLevel::Interim);
+    }
+
+    #[test]
+    fn classical_group_without_pq_probe_has_no_selected_suffix() {
+        let mut result = modern_result();
+        result.key_exchange_group = Some("x25519".to_string());
+        result.pq_group_probes = vec![probe(HYBRID_GROUP, false)];
+        let assessment = assess(&result);
+        assert!(!assessment.findings[0].message.contains("selected"));
+    }
+
+    #[test]
+    fn groupless_key_exchange_keeps_best_of_probe_rule() {
+        let mut result = modern_result();
+        result.key_exchange_group = None;
+        result.pq_group_probes = vec![probe(HYBRID_GROUP, true), probe("MLKEM768", true)];
         let assessment = assess(&result);
         assert_eq!(assessment.pq.key_exchange, PqStatus::PostQuantum);
         assert_eq!(
             assessment.pq.key_exchange_detail,
-            "x25519; server also accepts X25519MLKEM768, MLKEM768"
+            "none; server also accepts X25519MLKEM768, MLKEM768"
         );
         assert_eq!(
             summary(&assessment),
@@ -1544,6 +1625,24 @@ mod tests {
                 "X25519MLKEM768, MLKEM768"
             )]
         );
+    }
+
+    #[test]
+    fn negotiated_hybrid_with_accepted_probes_still_reports_pq_key_exchange() {
+        let mut result = modern_result();
+        result.pq_group_probes = vec![probe(HYBRID_GROUP, true), probe("SecP384r1MLKEM1024", true)];
+        let assessment = assess(&result);
+        assert_eq!(assessment.pq.key_exchange, PqStatus::Hybrid);
+        assert_eq!(
+            summary(&assessment),
+            vec![(
+                "PQ_KEY_EXCHANGE",
+                Info,
+                KeyExchange,
+                "X25519MLKEM768, SecP384r1MLKEM1024"
+            )]
+        );
+        assert!(assessment.findings[0].message.contains("CNSA 2.0 grade"));
     }
 
     #[test]
