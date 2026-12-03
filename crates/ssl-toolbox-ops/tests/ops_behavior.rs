@@ -494,6 +494,7 @@ fn sample_verification() -> ssl_toolbox_ops::ops::EndpointVerification {
             chain_sent_out_of_order: false,
             key_exchange_group: None,
             pq_group_probes: Vec::new(),
+            peer_temp_key_bits: None,
             assessment: Default::default(),
         },
         audit: ValidationAuditEntry {

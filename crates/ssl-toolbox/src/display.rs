@@ -748,6 +748,7 @@ mod tests {
             chain_sent_out_of_order: false,
             key_exchange_group: None,
             pq_group_probes: Vec::new(),
+            peer_temp_key_bits: None,
             assessment: Default::default(),
         };
 
@@ -796,6 +797,7 @@ mod tests {
             chain_sent_out_of_order: true,
             key_exchange_group: None,
             pq_group_probes: Vec::new(),
+            peer_temp_key_bits: None,
             assessment: Default::default(),
         };
 
@@ -869,6 +871,7 @@ mod tests {
             chain_sent_out_of_order: false,
             key_exchange_group: Some("X25519".to_string()),
             pq_group_probes: Vec::new(),
+            peer_temp_key_bits: None,
             assessment: CryptoAssessment {
                 findings,
                 pq: PqReadiness {

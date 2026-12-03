@@ -645,3 +645,42 @@ fn negotiated_classical_group_still_runs_every_group_probe() {
     assert_eq!(result.pq_group_probes.len(), PQ_GROUPS_IN_ORDER.len());
     assert_eq!(connections.load(Ordering::SeqCst), 1 + 3 + 6);
 }
+
+/// EPV-ADR-025: a TLS 1.2 DHE connection records the server's DH size and is
+/// reported as `DHE <bits>`; 2048 bits is below the interim floor.
+#[test]
+fn tls12_dhe_records_peer_temp_key_bits() {
+    let server = TestServer::start(|b| {
+        b.set_min_proto_version(Some(SslVersion::TLS1_2)).unwrap();
+        b.set_max_proto_version(Some(SslVersion::TLS1_2)).unwrap();
+        b.set_cipher_list("DHE-RSA-AES128-GCM-SHA256").unwrap();
+        b.set_tmp_dh(&Dh::get_2048_256().unwrap()).unwrap();
+    });
+
+    let result = connect_and_check(HOST, server.port, false, false).unwrap();
+
+    assert_eq!(result.key_exchange_group, None);
+    assert_eq!(result.peer_temp_key_bits, Some(2048));
+    assert_eq!(result.assessment.pq.key_exchange_detail, "DHE 2048");
+    assert!(
+        result.assessment.findings.iter().any(|finding| {
+            finding.code == "CLASSICAL_KEY_EXCHANGE" && finding.subject == "DHE"
+        })
+    );
+}
+
+/// EPV-ADR-025: TLS 1.3 and static RSA connections record no ephemeral size.
+#[test]
+fn tls13_and_static_rsa_record_no_peer_temp_key_bits() {
+    let tls13 = TestServer::start(|b| tls13_with_groups(b, HYBRID_GROUP));
+    let result = connect_and_check(HOST, tls13.port, false, false).unwrap();
+    assert_eq!(result.peer_temp_key_bits, None);
+
+    let rsa = TestServer::start(|b| {
+        b.set_min_proto_version(Some(SslVersion::TLS1_2)).unwrap();
+        b.set_max_proto_version(Some(SslVersion::TLS1_2)).unwrap();
+        b.set_cipher_list("AES128-SHA").unwrap();
+    });
+    let result = connect_and_check(HOST, rsa.port, false, false).unwrap();
+    assert_eq!(result.peer_temp_key_bits, None);
+}

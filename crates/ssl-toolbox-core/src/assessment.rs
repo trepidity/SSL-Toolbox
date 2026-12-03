@@ -440,6 +440,8 @@ fn key_exchange_status(result: &TlsCheckResult) -> (PqStatus, String) {
             let suite = SuiteName::new(&result.cipher.name);
             if is_unnamed(&result.cipher.name) || suite.is_tls13() {
                 (PqStatus::Unknown, "none".to_string())
+            } else if let Some(bits) = groupless_dhe_bits(result) {
+                (PqStatus::Vulnerable, format!("DHE {bits}"))
             } else {
                 (
                     PqStatus::Vulnerable,
@@ -462,6 +464,18 @@ fn key_exchange_status(result: &TlsCheckResult) -> (PqStatus, String) {
         detail.push_str(&extra.join(", "));
     }
     (status, detail)
+}
+
+/// The DH size of a groupless TLS 1.2 DHE suite, when the handshake recorded it
+/// (EPV-ADR-025).
+fn groupless_dhe_bits(result: &TlsCheckResult) -> Option<u32> {
+    if result.key_exchange_group.is_some() {
+        return None;
+    }
+    let suite = SuiteName::new(&result.cipher.name);
+    (suite.key_exchange_kind() == "DHE" && !suite.is_tls13())
+        .then_some(result.peer_temp_key_bits)
+        .flatten()
 }
 
 /// EPV-ADR-002: classical groups the NSA advisory keeps as the interim tier
@@ -521,12 +535,14 @@ fn key_exchange_findings(
                     .key_exchange_kind()
                     .to_string(),
             };
-            // Only a named group can be interim; a groupless TLS <= 1.2 suite
-            // (ECDHE, DHE, static RSA) has no known size and stays Critical.
-            let interim = result
-                .key_exchange_group
-                .as_deref()
-                .is_some_and(is_interim_group);
+            // Only a named group, or groupless DHE of 3072 bits and above
+            // (EPV-ADR-025), can be interim; every other groupless TLS <= 1.2
+            // suite (ECDHE, static RSA, DHE of unknown or smaller size) stays
+            // Critical.
+            let interim = match result.key_exchange_group.as_deref() {
+                Some(group) => is_interim_group(group),
+                None => groupless_dhe_bits(result).is_some_and(|bits| bits >= 3072),
+            };
             let (code, severity, base) = if interim {
                 (
                     "INTERIM_KEY_EXCHANGE",
@@ -906,6 +922,7 @@ mod tests {
             chain_sent_out_of_order: false,
             key_exchange_group: None,
             pq_group_probes: Vec::new(),
+            peer_temp_key_bits: None,
             assessment: CryptoAssessment::default(),
         }
     }
@@ -1531,6 +1548,63 @@ mod tests {
             assert_eq!(
                 kx,
                 vec![("CLASSICAL_KEY_EXCHANGE", Critical, KeyExchange, kind)],
+                "{suite}"
+            );
+        }
+    }
+
+    /// EPV-ADR-025: groupless TLS 1.2 DHE is tiered by the server's DH size.
+    #[test]
+    fn groupless_dhe_is_tiered_by_peer_temp_key_bits() {
+        let cases = [
+            (Some(3072), "INTERIM_KEY_EXCHANGE", Warning, "DHE 3072"),
+            (Some(4096), "INTERIM_KEY_EXCHANGE", Warning, "DHE 4096"),
+            (Some(2048), "CLASSICAL_KEY_EXCHANGE", Critical, "DHE 2048"),
+            (Some(1024), "CLASSICAL_KEY_EXCHANGE", Critical, "DHE 1024"),
+            (
+                None,
+                "CLASSICAL_KEY_EXCHANGE",
+                Critical,
+                "none (DHE key exchange)",
+            ),
+        ];
+        for (bits, code, severity, detail) in cases {
+            let mut result = base_result("TLS_DHE_RSA_WITH_AES_128_GCM_SHA256", 128, "TLSv1.2");
+            result.version_support = versions(false, false, true, true);
+            result.peer_temp_key_bits = bits;
+            let assessment = assess(&result);
+            assert_eq!(assessment.pq.key_exchange, PqStatus::Vulnerable, "{bits:?}");
+            assert_eq!(assessment.pq.key_exchange_detail, detail, "{bits:?}");
+            let kx: Vec<_> = summary(&assessment)
+                .into_iter()
+                .filter(|f| f.2 == KeyExchange)
+                .collect();
+            assert_eq!(kx, vec![(code, severity, KeyExchange, "DHE")], "{bits:?}");
+        }
+    }
+
+    /// EPV-ADR-025: the size only tiers DHE; ECDHE and static RSA are unchanged.
+    #[test]
+    fn peer_temp_key_bits_does_not_tier_ecdhe_or_rsa_key_exchange() {
+        for (suite, kind) in [
+            ("TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", "ECDHE"),
+            ("TLS_RSA_WITH_AES_128_GCM_SHA256", "RSA"),
+        ] {
+            let mut result = base_result(suite, 128, "TLSv1.2");
+            result.version_support = versions(false, false, true, true);
+            result.peer_temp_key_bits = Some(4096);
+            let assessment = assess(&result);
+            assert_eq!(
+                assessment.pq.key_exchange_detail,
+                format!("none ({kind} key exchange)")
+            );
+            assert!(
+                summary(&assessment).contains(&(
+                    "CLASSICAL_KEY_EXCHANGE",
+                    Critical,
+                    KeyExchange,
+                    kind
+                )),
                 "{suite}"
             );
         }

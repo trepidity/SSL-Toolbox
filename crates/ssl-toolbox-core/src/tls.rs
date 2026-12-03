@@ -409,6 +409,7 @@ fn build_result_from_tls_stream<S: Read + Write>(
         chain_sent_out_of_order: peer_chain.sent_out_of_order,
         key_exchange_group: negotiated_group(ssl),
         pq_group_probes: Vec::new(),
+        peer_temp_key_bits: peer_temp_key_bits(ssl),
         assessment: Default::default(),
     })
 }
@@ -453,6 +454,16 @@ fn negotiated_group(ssl: &SslRef) -> Option<String> {
         let name = openssl_sys::SSL_get0_group_name(ssl.as_ptr());
         (!name.is_null()).then(|| CStr::from_ptr(name).to_string_lossy().into_owned())
     }
+}
+
+/// The server's ephemeral key size for a TLS 1.2 or older connection
+/// (EPV-ADR-025). TLS 1.3 reports its key exchange as a group, and static RSA
+/// key exchange has no ephemeral key.
+fn peer_temp_key_bits(ssl: &SslRef) -> Option<u32> {
+    if ssl.version_str() == "TLSv1.3" {
+        return None;
+    }
+    ssl.peer_tmp_key().ok().map(|key| key.bits())
 }
 
 fn current_cipher_info(ssl: &SslRef) -> CipherInfo {

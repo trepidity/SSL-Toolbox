@@ -129,6 +129,8 @@ export interface TlsCheckResult {
   key_exchange_group: string | null;
   /** Per-group ML-KEM probes; empty unless the server supports TLS 1.3 (HTTPS/LDAPS). */
   pq_group_probes: KeyExchangeGroupProbe[];
+  /** Server's ephemeral key size in bits for TLS 1.2 or older; null for TLS 1.3, static RSA and old results. */
+  peer_temp_key_bits: number | null;
   assessment: CryptoAssessment;
 }
 

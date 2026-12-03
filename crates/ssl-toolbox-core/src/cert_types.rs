@@ -237,6 +237,11 @@ pub struct TlsCheckResult {
     /// supports TLS 1.3 (EPV-ADR-010); empty otherwise.
     #[serde(default)]
     pub pq_group_probes: Vec<KeyExchangeGroupProbe>,
+    /// Size in bits of the server's ephemeral key for a TLS 1.2 or older
+    /// connection (`SSL_get_peer_tmp_key`); `None` for TLS 1.3, static RSA key
+    /// exchange and results recorded before the field existed (EPV-ADR-025).
+    #[serde(default)]
+    pub peer_temp_key_bits: Option<u32>,
     /// Weak-crypto, RSA/EC exposure and PQ-readiness assessment, computed in core.
     #[serde(default)]
     pub assessment: CryptoAssessment,
@@ -455,6 +460,7 @@ mod tests {
         }"#;
         let result: TlsCheckResult = serde_json::from_str(json).unwrap();
         assert_eq!(result.key_exchange_group, None);
+        assert_eq!(result.peer_temp_key_bits, None);
         assert!(result.pq_group_probes.is_empty());
         assert_eq!(result.assessment, CryptoAssessment::default());
         assert_eq!(result.cert_chain[0].public_key_algorithm, "");
