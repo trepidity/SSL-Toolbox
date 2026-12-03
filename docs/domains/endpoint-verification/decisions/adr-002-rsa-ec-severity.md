@@ -11,37 +11,42 @@ external_dependencies: []
 supersedes: []
 superseded_by: []
 ---
-# Report all RSA, elliptic-curve and finite-field key exchange and RSA/EC/EdDSA/DSA certificate keys as Critical
+# Tier RSA, elliptic-curve and finite-field findings by the NSA December 2026 advisory
 
 ## Scope
-Severity of the RSA/EC exposure findings (`CLASSICAL_KEY_EXCHANGE`, `RSA_EC_CERTIFICATE_KEY`). Does not change classical weak-crypto severities.
+Severity of RSA/EC/FFDH findings on key exchange and certificate keys (`CLASSICAL_KEY_EXCHANGE`, `INTERIM_KEY_EXCHANGE`, `RSA_EC_CERTIFICATE_KEY`, `INTERIM_CERTIFICATE_KEY`). Classical weak-crypto severities are unchanged.
 
 ## Question and Context
-Jared asked for checks for what the X post names: Matthew Prince, 2026-12-02: "Assume anything that uses RSA or Elliptic Curve cryptography." Others (e.g. Filippo Valsorda, per TNW) read the NSA guidance more narrowly: 256-bit curves at risk, RSA and P-384 acceptable as a stopgap. Nothing public says what was broken.
+Jared asked for checks for what the X post names: Matthew Prince, 2026-12-02: "Assume anything that uses RSA or Elliptic Curve cryptography." The NSA advisory of the same day (PP-26-4956, quoted in Valsorda, "What to Make of the NSA Advisory") flags for replacement DSA, "elliptic curves other than P-384 or P-521 for ECDH or ECDSA", EdDSA and deprecated DH groups, keeps "RSA 3K or P-384" as the interim base for roots (2K for legacy), and targets ML-KEM-1024 / ML-DSA-87. The first version of this record made every RSA/EC use Critical.
 
 ## Decision
-Follow the post's broad line: every RSA, EC (any curve), EdDSA, DSA certificate key and every non-ML-KEM key exchange (ECDH, X25519/X448, FFDH, static RSA) is Critical. FFDH is included because Shor's algorithm breaks it equally.
+Two tiers. Every RSA/EC/FFDH use is still reported; only the severity differs.
+- Critical (replace now): key exchange on X25519, X448, P-256 (secp256r1/prime256v1), any curve other than P-384/P-521, FFDH below 3072 bits, static RSA key exchange, or a TLS ≤1.2 ECDHE/DHE whose group is unknown; certificate keys that are DSA, Ed25519, Ed448, or EC on any curve other than P-384/P-521; RSA below 2048 (`WEAK_RSA_KEY`).
+- Warning (interim stopgap, migrate to ML-KEM/ML-DSA): key exchange on P-384, P-521 or FFDH ≥ 3072; certificate keys RSA ≥ 2048 or EC P-384/P-521. RSA 2048 messages say it is the legacy minimum and RSA-3072/P-384 is the interim floor.
+Hybrid (RFC 10024) and pure ML-KEM key exchange stay Info.
 
 ## Alternatives
 | Option | Benefits | Costs or limitations |
 | --- | --- | --- |
-| Broad: all RSA/EC Critical | Matches the ask and the post; nothing slips through | Every current endpoint shows Critical until migrated |
-| Narrow: 256-bit curves Critical, RSA/P-384 Warning | Matches one expert reading | Contradicts the post the ask cites; may under-report |
-| Separate informational PQ section, no severity | Quiet | Hides the exact risk the user asked to surface |
+| NSA tiering | Actionable priority; matches the only primary technical guidance | Treats RSA-2048 leaves as interim while the public facts are unknown |
+| Broad: all RSA/EC Critical (previous version) | Matches the post literally | Every endpoint identical; no priority signal |
+| Narrow: only 256-bit curves reported | Quiet | Hides RSA/P-384 dependencies that still need migration |
 
 ## Rationale
-The ask names the post; under-reporting a possible break is the worse failure. Severity is a single table in `assess`, so a narrower policy later is a one-place change.
+Jared directed the amendment on 2026-12-03 ("Amend"), in reply to the recommendation to tier by the NSA advisory. Tiering keeps the full RSA/EC inventory (the post's point) while ordering the work (the advisory's point).
 
 ## Consequences
-- Positive: inventory of every RSA/EC dependency.
-- Negative: findings are Critical almost everywhere today; operators must read the PQ verdict, not the count.
+- Positive: an endpoint with hybrid key exchange and an RSA-3072/P-384 chain reads Interim, not At risk.
+- Negative: if the undisclosed break covers RSA or P-384, Interim under-states it; a policy change is one table in `assess`.
 - Follow-up: revisit when the briefing's details become public.
 
 ## Dependencies
 None.
 
 ## Evidence
-Made by Claude (Opus) on Jared's behalf on 2026-12-03 while specifying EPV-SPEC-001; not reviewed by the owner. Conflicts: none found; read docs/domains (new), ARCHITECTURE.md §6, §10.6, §13, CONTRIBUTING.md.
+- Owner direction: Jared, 2026-12-03: "Amend" — replying to the proposal "amend EPV-ADR-002 to the NSA tiering". Wording of the tiers is Claude's.
+- Sources: NSA PP-26-4956 via https://words.filippo.io/nsa-advisory/ .
+- Conflicts: supersedes this record's earlier text (proposed, same file); EPV-SPEC-001 classification edited in the same commit; read EPV-ADR-001..009, EPV-SPEC-001.
 
 ## Open Questions
 None.

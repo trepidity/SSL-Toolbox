@@ -15,7 +15,7 @@ superseded_by: []
 
 ## Scope
 - Included: new data on `TlsCheckResult` and `CertDetails`; the pure `ssl_toolbox_core::assessment::assess` function; probe-handshake changes in `ssl_toolbox_core::tls`; SMTP result construction; audit snapshot and comparison; CLI and GUI rendering.
-- Excluded: exit codes (EPV-ADR-004); PQ key generation; composite certificate OIDs (reported Unknown).
+- Excluded: exit codes (EPV-ADR-004; opt-in `--fail-on` in EPV-SPEC-002); PQ key generation; composite certificate OIDs (reported Unknown).
 - Builder's discretion: how the SPKI algorithm is extracted (PKey id, DER OID walk or both), as long as the output values below hold; internal helper names; test fixture construction.
 
 ## Governing Records
@@ -43,7 +43,7 @@ New types in `ssl_toolbox_core::cert_types` (re-exported from the crate root). A
 | `KeyExchangeGroupProbe` | output | `{ group: String, supported: bool }` | |
 | `CertDetails.public_key_algorithm` | output | `String`, `#[serde(default)]` | One of `RSA`, `RSA-PSS`, `EC`, `Ed25519`, `Ed448`, `DSA`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`, `SLH-DSA-<params>` (e.g. `SLH-DSA-SHA2-128s`), else OpenSSL's short name for the OID, else `Unknown`. ML-DSA OIDs 2.16.840.1.101.3.4.3.17–19; SLH-DSA 2.16.840.1.101.3.4.3.20–31 |
 | `TlsCheckResult.key_exchange_group` | output | `Option<String>`, `#[serde(default)]` | `SSL_get0_group_name` of the default handshake; `None` when OpenSSL returns NULL (e.g. static RSA key exchange) |
-| `TlsCheckResult.pq_group_probes` | output | `Vec<KeyExchangeGroupProbe>`, `#[serde(default)]` | Populated only by HTTPS/LDAPS full scan when TLS 1.3 is supported; else empty |
+| `TlsCheckResult.pq_group_probes` | output | `Vec<KeyExchangeGroupProbe>`, `#[serde(default)]` | Populated by HTTPS/LDAPS when TLS 1.3 is supported (EPV-ADR-010); else empty |
 | `TlsCheckResult.assessment` | output | `CryptoAssessment`, `#[serde(default)]` | Set by every `connect_and_check*` before returning: `assess(&result)` |
 | `assess` | function | `pub fn assess(result: &TlsCheckResult) -> CryptoAssessment` in `ssl_toolbox_core::assessment` | Pure; reads `cipher`, `version_support`, `cipher_scan`, `cert_chain`, `key_exchange_group`, `pq_group_probes`; ignores `assessment` |
 
@@ -59,14 +59,14 @@ Cipher names may be IANA (`TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA`) or OpenSSL (`ECD
 | `NO_FORWARD_SECRECY` | Warning | Cipher | Static RSA key exchange: IANA `TLS_RSA_WITH_`; OpenSSL name not starting `ECDHE-`, `DHE-`, `EDH-`, `ADH-`, `AECDH-` and not a TLS 1.3 suite |
 | `TRUNCATED_TAG_CIPHER` | Warning | Cipher | `CCM_8` / `CCM8` |
 | `LEGACY_ONLY_ENDPOINT` | Critical | Protocol | Default handshake failed and the probe-profile fallback succeeded (HTTPS/LDAPS) — EPV-ADR-008, proposed |
-| `CLASSICAL_KEY_EXCHANGE` | Critical | KeyExchange | Key exchange status Vulnerable. Subject: the group, or the suite's key exchange for TLS ≤ 1.2 with no group |
+| `CLASSICAL_KEY_EXCHANGE` | Critical | KeyExchange | Key exchange status Vulnerable and not interim (tiering: EPV-SPEC-002, EPV-ADR-002). Subject: the group, or the suite's key exchange for TLS ≤ 1.2 with no group |
 | `PQ_KEY_EXCHANGE` | Info | KeyExchange | Key exchange status Hybrid or PostQuantum; subject lists the PQ group(s) observed |
 | `KEY_EXCHANGE_UNKNOWN` | Warning | KeyExchange | Key exchange status Unknown |
 | `WEAK_RSA_KEY` | Critical | Certificate | `RSA`/`RSA-PSS` and bits < 2048 |
 | `WEAK_EC_KEY` | Critical | Certificate | `EC` and bits < 256 |
 | `DSA_KEY` | Critical | Certificate | `DSA` |
 | `WEAK_SIGNATURE` | Critical | Certificate | Signature algorithm contains md2, md4, md5 or sha1 (case-insensitive) and the cert is not self-signed (`common_name == issuer`, as `display.rs::is_self_signed`) |
-| `RSA_EC_CERTIFICATE_KEY` | Critical | Certificate | Key is `RSA`, `RSA-PSS`, `EC`, `Ed25519`, `Ed448` or `DSA` — one per certificate |
+| `RSA_EC_CERTIFICATE_KEY` | Critical | Certificate | Tiered by EPV-SPEC-002 / EPV-ADR-002: Critical tier only (DSA, EdDSA, EC other than P-384/P-521); RSA ≥ 2048 and P-384/P-521 become `INTERIM_CERTIFICATE_KEY` (Warning) |
 
 Messages, derived subjects and detail strings: as implemented in `assessment.rs` — EPV-ADR-009, proposed. Certificate subject: `<position> <common_name>` where position is `leaf`, `intermediate N` or `root` by chain index (last cert self-signed = `root`).
 
@@ -88,7 +88,7 @@ None.
 | Default handshake (`connect_and_check`, SMTP, SQL Server) | core → server | Unchanged: OpenSSL 3.5 defaults (offers X25519MLKEM768 first). After handshake `key_exchange_group` is read with `SSL_get0_group_name` (openssl-sys, `ossl320`) |
 | Probe handshakes (`probe_tls_versions`, cipher scan, group probes) | core → server | Security level 0; version probes use cipher list `ALL:COMPLEMENTOFALL:@SECLEVEL=0` (TLS ≤1.2) and default TLS 1.3 suites. EPV-ADR-003 |
 | Full-scan cipher lists | core | TLS 1.0/1.1 and TLS 1.2 lists gain weak suites: `RC4-SHA`, `RC4-MD5`, `ECDHE-RSA-RC4-SHA`, `ECDHE-ECDSA-RC4-SHA`, `DES-CBC-SHA`, `EDH-RSA-DES-CBC-SHA`, `EDH-RSA-DES-CBC3-SHA`, `ECDHE-RSA-DES-CBC3-SHA`, `IDEA-CBC-SHA`, `SEED-SHA`, `NULL-SHA`, `NULL-MD5`, `NULL-SHA256` (1.2 only), `EXP-RC4-MD5`, `EXP-DES-CBC-SHA`, `ADH-AES128-SHA`, `ADH-AES256-GCM-SHA384` (1.2 only), `AECDH-AES128-SHA`. The locally-testable filter (now evaluated at security level 0) still drops what the vendored build lacks; `tested_cipher_count` changes accordingly |
-| Group probes | core → server | Full scan, HTTPS/LDAPS, TLS 1.3 supported: for each of `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, `MLKEM512`, `MLKEM768`, `MLKEM1024` accepted locally by `set_groups_list`, a TLS 1.3-pinned handshake with only that group; `supported` = handshake succeeded |
+| Group probes | core → server | HTTPS/LDAPS, TLS 1.3 supported (every check since EPV-ADR-010, proposed; originally full scan only): for each of `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, `MLKEM512`, `MLKEM768`, `MLKEM1024` accepted locally by `set_groups_list`, a TLS 1.3-pinned handshake with only that group; `supported` = handshake succeeded |
 | SMTP result | core | `connect_and_check_smtp` builds its result with `tls::check_result_from_tls_stream`, so the cipher uses the standard name (ARCHITECTURE.md §6.2) and gains `key_exchange_group` |
 | Audit snapshot | ops | `ValidationSnapshot` gains `#[serde(default)] assessment_recorded: bool` (true for new snapshots), `key_exchange_group: Option<String>`, `pq_safe: bool`, `finding_codes: Vec<String>` (`"<CODE> <subject>"`, sorted). Comparison runs only when both snapshots have `assessment_recorded`: `Key exchange group changed from X to Y.`, `PQ-safe changed from no to yes.`, and `compare_set` on findings labelled `Security findings` |
 | CLI `render_tls_check_result` | CLI | "Negotiated Connection" gains `│  Key Exchange: <group or Unknown>`. Full-scan section lists group probes as `│  [+] X25519MLKEM768: Yes` under `PQ key exchange groups`. New box `┌─ Security Assessment ─` after validation: `│  Key Exchange:   <Status> — <detail>`, `│  Authentication: <Status> — <detail>`, `│  PQ-safe:        YES/NO` (green/red), blank line, then one line per finding `│  [CRITICAL] <subject>: <message>` (red), `[WARNING]` (yellow), `[INFO]` (plain); `│  No weak protocols, ciphers or keys found.` when no Critical/Warning |

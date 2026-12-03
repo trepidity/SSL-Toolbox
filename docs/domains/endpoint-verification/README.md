@@ -8,32 +8,38 @@ Prefix `EPV`. TLS endpoint verification (HTTPS, LDAPS, SMTP, SQL Server): probes
 | --- | --- | --- | --- |
 | [EPV-REQ-001](requirements/req-001-weak-crypto-detection.md) | Detect weak protocols, cipher suites and certificate crypto on verified endpoints | proposed | Findings for TLS 1.0/1.1, weak/CBC/non-PFS suites, weak keys and signatures |
 | [EPV-REQ-002](requirements/req-002-rsa-ec-exposure-and-pq-readiness.md) | Report RSA and elliptic-curve exposure and post-quantum readiness of verified endpoints | proposed | Key exchange and authentication PQ status, PQ-safe verdict |
+| [EPV-REQ-003](requirements/req-003-endpoint-risk-verdict.md) | Identify whether a verified endpoint is at risk | proposed | At risk / Interim / Not at risk verdict; `--fail-on` |
 
 ## Decisions
 
 | ID | Title | Status | Summary |
 | --- | --- | --- | --- |
 | [EPV-ADR-001](decisions/adr-001-pq-key-exchange-detection.md) | Detect PQ key exchange from the negotiated group plus full-scan group probes | proposed | `SSL_get0_group_name` after every handshake; ML-KEM group probes in full scan |
-| [EPV-ADR-002](decisions/adr-002-rsa-ec-severity.md) | Report all RSA, elliptic-curve and finite-field key exchange and RSA/EC/EdDSA/DSA certificate keys as Critical | proposed | Follows the 2026-12-02 "assume anything RSA or EC" guidance |
+| [EPV-ADR-002](decisions/adr-002-rsa-ec-severity.md) | Tier RSA, elliptic-curve and finite-field findings by the NSA December 2026 advisory | proposed | Critical: 256-bit EC, EdDSA, DSA, small DH; Warning: RSA ≥2048, P-384/P-521 |
 | [EPV-ADR-003](decisions/adr-003-probe-security-level.md) | Run probe handshakes at OpenSSL security level 0 with a permissive cipher list | proposed | Fixes false negatives for TLS 1.0/1.1 and weak suites |
-| [EPV-ADR-004](decisions/adr-004-exit-codes-unchanged.md) | Security findings do not change process exit codes | proposed | No caller breakage; `--fail-on` later if wanted |
+| [EPV-ADR-004](decisions/adr-004-exit-codes-unchanged.md) | Security findings change exit codes only on the opt-in --fail-on flag | proposed | Exit 3 at/above threshold |
 | [EPV-ADR-005](decisions/adr-005-assessment-in-core-result.md) | Compute the assessment in core and carry it inside TlsCheckResult | proposed | Pure `assess` in core; parity by construction |
 | [EPV-ADR-006](decisions/adr-006-unloadable-weak-suites.md) | Accept that the vendored OpenSSL cannot probe RC4, DES, 3DES, IDEA, SEED or EXPORT suites | proposed | Known limit; names kept inert |
 | [EPV-ADR-007](decisions/adr-007-cbc-finding-scope.md) | CBC_MODE_CIPHER fires only for CBC-mode suites | proposed | No duplicate warning on stream/NULL suites |
 | [EPV-ADR-008](decisions/adr-008-legacy-only-endpoint.md) | Assess endpoints a default client cannot reach, and flag them LEGACY_ONLY_ENDPOINT | proposed | Probe-profile fallback + Critical finding |
 | [EPV-ADR-009](decisions/adr-009-finding-wording.md) | Finding messages, subjects and verdict details are as implemented in assessment.rs | proposed | Front-ends render strings verbatim |
+| [EPV-ADR-010](decisions/adr-010-default-pq-group-probes.md) | Probe ML-KEM groups on every HTTPS/LDAPS verification | proposed | Amends EPV-ADR-001 |
+| [EPV-ADR-011](decisions/adr-011-fold-plan-001-tasks.md) | Deliver EPV-PLAN-001 Tasks 2 and 3 inside EPV-PLAN-002 | proposed | One pass per front-end |
+| [EPV-ADR-012](decisions/adr-012-validation-in-verdict.md) | Certificate validation failures count toward the risk verdict | proposed | `CERTIFICATE_INVALID` Critical |
 
 ## Specifications
 
 | ID | Title | Status | Summary |
 | --- | --- | --- | --- |
 | [EPV-SPEC-001](specs/spec-001-crypto-assessment.md) | Endpoint crypto assessment: weak crypto, RSA/EC exposure and PQ readiness | proposed | Types, classification table, probes, audit, CLI and GUI contract |
+| [EPV-SPEC-002](specs/spec-002-endpoint-risk-verdict.md) | Endpoint risk verdict, NSA-tiered RSA/EC findings and CLI PQ checks | proposed | Verdict, tiering, default PQ probes, `--fail-on` |
 
 ## Plans
 
 | ID | Title | Status | Summary |
 | --- | --- | --- | --- |
-| [EPV-PLAN-001](plans/plan-001-crypto-assessment.md) | Weak-crypto, RSA/EC exposure and PQ-readiness assessment for endpoint verification | proposed | Core, ops/CLI, GUI tasks |
+| [EPV-PLAN-001](plans/plan-001-crypto-assessment.md) | Weak-crypto, RSA/EC exposure and PQ-readiness assessment for endpoint verification | proposed | Core task done; Tasks 2–3 moved to PLAN-002 |
+| [EPV-PLAN-002](plans/plan-002-endpoint-risk-verdict.md) | Endpoint risk verdict, NSA tiering, and CLI/GUI delivery of the crypto assessment | proposed | Core, ops/CLI, GUI tasks |
 
 ## Efforts
 

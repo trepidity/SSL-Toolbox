@@ -58,6 +58,8 @@ superseded_by: []
 
 ### Task 2: Ops audit, CLI rendering and docs
 
+Ruling: EPV-ADR-011 — moved to EPV-PLAN-002 Task 2; not executed under this plan.
+
 **Files:**
 - Modify: `crates/ssl-toolbox-ops/src/audit.rs`, `crates/ssl-toolbox/src/display.rs`, `ARCHITECTURE.md` (§6.2 fields, §6.3 scan lists, new §6.7 pointing to EPV-SPEC-001), `CHANGELOG.md` ([Unreleased]), `docs/USER_MANUAL.md` (verify output).
 
@@ -73,6 +75,8 @@ superseded_by: []
 - [ ] **Step 3: Gates** — all Rust gates pass; `cargo run -p ssl-toolbox -- verify-https cloudflare.com --full-scan` output captured to `docs/evidence/` (untracked).
 
 ### Task 3: GUI
+
+Ruling: EPV-ADR-011 — moved to EPV-PLAN-002 Task 3; not executed under this plan.
 
 **Files:**
 - Modify: `crates/ssl-toolbox-gui/ui/src/lib/types.ts`, `src/views/Verify.tsx`, cert-detail rendering in `src/components.tsx` / `src/views/Inspect.tsx` where `public_key_bits` is shown.
@@ -103,7 +107,8 @@ superseded_by: []
 Hybrid. Source: CONTRIBUTING.md (TDD, CI gates) — automated tests per task; UAT by Jared for EPV-REQ-001 AC-5/AC-6 and EPV-REQ-002 AC-6.
 
 ## Completion Evidence
-None.
+- Task 1: core assessment, PQ group detection, probe security level, EPV-ADR-007/008 rework — commits c0b96a3..35ce471; `cargo test --workspace` 211 passed / 0 failed, clippy -D warnings, fmt --check, check --no-default-features clean (implementer session, 2026-12-03).
+- Tasks 2–3: moved to EPV-PLAN-002 (EPV-ADR-011).
 
 ## Open Questions
 None.
