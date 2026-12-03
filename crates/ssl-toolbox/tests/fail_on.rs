@@ -247,6 +247,31 @@ fn a_failed_handshake_exits_1_without_fail_on() {
     drop(handle);
 }
 
+/// EPV-ADR-027: a report saved with `--out` is plain text; the terminal keeps
+/// its colour.
+#[test]
+fn out_file_has_no_ansi_escape_sequences_but_terminal_output_does() {
+    let server = TestServer::start(Some("X25519"));
+    let home = scratch_home("out-plain");
+    let out_path = home.join("report.txt");
+    let out_arg = out_path.to_string_lossy().into_owned();
+
+    let output = verify_https("out-plain-run", server.port, &["--out", &out_arg]);
+
+    // `verify_https` uses its own scratch HOME and cwd; the path is absolute.
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+    let saved = std::fs::read_to_string(&out_path).expect("report file is written");
+    assert!(saved.contains("Verdict:        AT RISK"), "{saved}");
+    assert!(
+        !saved.contains('\x1b'),
+        "ANSI escape in --out file: {saved:?}"
+    );
+    assert!(
+        stdout(&output).contains("\x1b["),
+        "terminal output keeps colour"
+    );
+}
+
 /// An unknown threshold is rejected by clap (exit 2), not silently ignored.
 #[test]
 fn fail_on_rejects_an_unknown_threshold() {

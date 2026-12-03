@@ -6,6 +6,29 @@ use ssl_toolbox_core::{
     LdapConfigCheckResult, PfxDetails, PqStatus, PrivateKeySummary, RiskLevel, TlsCheckResult,
 };
 
+/// Remove ANSI escape sequences (CSI `ESC [ ... <final byte>`) so text rendered
+/// for the terminal can be saved as plain text (EPV-ADR-027).
+pub fn strip_ansi(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\x1b' {
+            out.push(c);
+            continue;
+        }
+        if chars.peek() == Some(&'[') {
+            chars.next();
+            // Parameter and intermediate bytes, then one final byte 0x40-0x7e.
+            for c in chars.by_ref() {
+                if ('\u{40}'..='\u{7e}').contains(&c) {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum ChainDirection {
     LeafFirst,
@@ -1137,21 +1160,14 @@ mod tests {
         assert!(!rendered.contains("No weak protocols"));
     }
 
-    fn strip_ansi(line: &str) -> String {
-        let mut out = String::new();
-        let mut chars = line.chars();
-        while let Some(c) = chars.next() {
-            if c == '\x1b' {
-                for c in chars.by_ref() {
-                    if c == 'm' {
-                        break;
-                    }
-                }
-            } else {
-                out.push(c);
-            }
-        }
-        out
+    #[test]
+    fn strip_ansi_removes_colour_and_keeps_text() {
+        assert_eq!(
+            strip_ansi("\x1b[38;5;9mAT RISK\x1b[0m and \x1b[1;31mred\x1b[0m."),
+            "AT RISK and red."
+        );
+        assert_eq!(strip_ansi("plain \u{2713} text"), "plain \u{2713} text");
+        assert_eq!(strip_ansi("trailing \x1b"), "trailing ");
     }
 
     #[test]

@@ -772,7 +772,10 @@ fn verify(
     if let Some(path) = out.as_deref() {
         std::fs::write(
             path,
-            render_verify_results_report(&report_text, Some(&verification.audit)),
+            display::strip_ansi(&render_verify_results_report(
+                &report_text,
+                Some(&verification.audit),
+            )),
         )
         .with_context(|| format!("Failed to write verify results to {path}"))?;
         println!("Saved report to {path}");
@@ -832,13 +835,14 @@ fn report(result: OpResult) {
 ///
 /// Every command that renders a report takes `--out`, so a result can be
 /// attached to a ticket or kept as evidence without the operator re-running it
-/// under `tee`. The file receives exactly what the terminal received: a second,
-/// prettier format would be a second thing to keep correct.
+/// under `tee`. The file receives the terminal's text without its colour codes:
+/// a second, prettier format would be a second thing to keep correct.
 fn report_saving(result: OpResult, out: Option<&str>) -> Result<()> {
     let rendered = render_outcome(result.outcome);
     print!("{rendered}");
     if let Some(path) = out {
-        std::fs::write(path, &rendered)
+        // EPV-ADR-027: the file is plain text; only the terminal gets colour.
+        std::fs::write(path, display::strip_ansi(&rendered))
             .with_context(|| format!("Failed to write output to {path}"))?;
         println!("Saved output to {path}");
     }
