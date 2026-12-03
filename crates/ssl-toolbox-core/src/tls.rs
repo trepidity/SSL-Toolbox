@@ -138,6 +138,16 @@ pub fn perform_tls_handshake(
     max_version: Option<SslVersion>,
     verify: bool,
 ) -> Result<openssl::ssl::SslStream<TcpStream>> {
+    let builder = default_builder(min_version, max_version, verify)?;
+    handshake(host, port, builder)
+}
+
+/// The default-profile connector behind [`perform_tls_handshake`].
+fn default_builder(
+    min_version: Option<SslVersion>,
+    max_version: Option<SslVersion>,
+    verify: bool,
+) -> Result<SslConnectorBuilder> {
     let mut builder =
         SslConnector::builder(SslMethod::tls()).context("Failed to create SSL connector")?;
 
@@ -156,7 +166,7 @@ pub fn perform_tls_handshake(
             .context("Failed to set max TLS version")?;
     }
 
-    handshake(host, port, builder)
+    Ok(builder)
 }
 
 /// A connector for probe handshakes: no verification, security level 0 so legacy
@@ -192,15 +202,44 @@ fn legacy_fallback_handshake(host: &str, port: u16) -> Result<openssl::ssl::SslS
     handshake(host, port, builder)
 }
 
-/// The default handshake, retried once on failure (EPV-ADR-023); the second
-/// error is dropped in favour of the first.
+/// Why a handshake failed, by whether the TLS handshake had started.
+enum HandshakeFailure {
+    /// DNS resolution, TCP connect or its timeout (EPV-ADR-023).
+    BeforeTls(anyhow::Error),
+    /// The connection was made and the TLS handshake failed.
+    Tls(anyhow::Error),
+}
+
+impl HandshakeFailure {
+    fn into_error(self) -> anyhow::Error {
+        match self {
+            Self::BeforeTls(error) | Self::Tls(error) => error,
+        }
+    }
+}
+
+/// The default handshake, retried once when the TLS handshake fails
+/// (EPV-ADR-023). A failure before the TLS handshake starts (DNS, TCP connect or
+/// its timeout) is returned at once: a retry would only repeat the wait.
+/// `Ok(Err(_))` is a failure to hand to the fallback; `Err(_)` ends the check.
 fn default_handshake_with_retry(
     host: &str,
     port: u16,
-) -> Result<openssl::ssl::SslStream<TcpStream>> {
-    perform_tls_handshake(host, port, None, None, false).or_else(|first_error| {
-        perform_tls_handshake(host, port, None, None, false).map_err(|_| first_error)
-    })
+) -> Result<std::result::Result<openssl::ssl::SslStream<TcpStream>, anyhow::Error>> {
+    let attempt = || {
+        default_builder(None, None, false)
+            .map_err(HandshakeFailure::BeforeTls)
+            .and_then(|builder| handshake_staged(host, port, builder))
+    };
+    match attempt() {
+        Ok(stream) => Ok(Ok(stream)),
+        Err(HandshakeFailure::BeforeTls(error)) => Err(error),
+        Err(HandshakeFailure::Tls(first_error)) => match attempt() {
+            Ok(stream) => Ok(Ok(stream)),
+            Err(HandshakeFailure::BeforeTls(error)) => Err(error),
+            Err(HandshakeFailure::Tls(_)) => Ok(Err(first_error)),
+        },
+    }
 }
 
 fn handshake(
@@ -208,9 +247,32 @@ fn handshake(
     port: u16,
     builder: SslConnectorBuilder,
 ) -> Result<openssl::ssl::SslStream<TcpStream>> {
+    handshake_staged(host, port, builder).map_err(HandshakeFailure::into_error)
+}
+
+fn handshake_staged(
+    host: &str,
+    port: u16,
+    builder: SslConnectorBuilder,
+) -> std::result::Result<openssl::ssl::SslStream<TcpStream>, HandshakeFailure> {
     let connector = builder.build();
 
     let addr = socket_addr_target(host, port);
+    let tcp = connect_tcp(&addr).map_err(HandshakeFailure::BeforeTls)?;
+
+    let connect_host = host.trim_matches(|ch| ch == '[' || ch == ']');
+
+    connector
+        .connect(connect_host, tcp)
+        .context(format!("TLS handshake with {} failed", addr))
+        .map_err(HandshakeFailure::Tls)
+}
+
+/// Resolve `addr` and open the TCP connection with the read/write timeouts set.
+fn connect_tcp(addr: &str) -> Result<TcpStream> {
+    #[cfg(test)]
+    tests::note_connect_attempt(addr);
+
     let socket_addr = addr
         .to_socket_addrs()
         .context(format!("Failed to resolve {}", addr))?
@@ -222,14 +284,7 @@ fn handshake(
 
     tcp.set_read_timeout(Some(Duration::from_secs(10)))?;
     tcp.set_write_timeout(Some(Duration::from_secs(10)))?;
-
-    let connect_host = host.trim_matches(|ch| ch == '[' || ch == ']');
-
-    let ssl_stream = connector
-        .connect(connect_host, tcp)
-        .context(format!("TLS handshake with {} failed", addr))?;
-
-    Ok(ssl_stream)
+    Ok(tcp)
 }
 
 fn socket_addr_target(host: &str, port: u16) -> String {
@@ -312,7 +367,10 @@ pub fn connect_and_check(
 ) -> Result<TlsCheckResult> {
     // Default handshake (let OpenSSL negotiate best available)
     // Always connect without verification for probing; we do validation separately
-    let (ssl_stream, legacy_only) = match default_handshake_with_retry(host, port) {
+    let (ssl_stream, legacy_only) = match default_handshake_with_retry(host, port)
+        // A connect failure (DNS, TCP) ends the check at once (EPV-ADR-023).
+        .map_err(|error| error.context("Failed to connect to endpoint"))?
+    {
         Ok(stream) => (stream, false),
         // EPV-ADR-023: only a second default failure reaches the probe-profile
         // fallback, and only then is the endpoint legacy-only.
@@ -559,4 +617,71 @@ pub fn probe_protocol_cipher_support(
     }
 
     results
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::net::TcpListener;
+    use std::sync::Mutex;
+
+    static CONNECT_ATTEMPTS: Mutex<Option<HashMap<String, usize>>> = Mutex::new(None);
+
+    /// Called by `connect_tcp` in test builds: counts TCP connect attempts per
+    /// address so a test can prove how many were made.
+    pub(super) fn note_connect_attempt(addr: &str) {
+        let mut attempts = CONNECT_ATTEMPTS.lock().unwrap();
+        *attempts
+            .get_or_insert_with(HashMap::new)
+            .entry(addr.to_string())
+            .or_default() += 1;
+    }
+
+    fn attempts(addr: &str) -> usize {
+        CONNECT_ATTEMPTS
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|map| map.get(addr).copied())
+            .unwrap_or(0)
+    }
+
+    /// EPV-ADR-023: a closed port fails before the TLS handshake, so the check
+    /// ends after one connect attempt: no default retry, no fallback.
+    #[test]
+    fn connect_failure_is_returned_after_one_attempt() {
+        let port = {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let addr = format!("127.0.0.1:{port}");
+
+        let error = connect_and_check("127.0.0.1", port, false, false).unwrap_err();
+
+        assert_eq!(attempts(&addr), 1);
+        assert_eq!(error.to_string(), "Failed to connect to endpoint");
+        let chain = format!("{error:#}");
+        assert!(chain.contains("TCP connection to"), "{chain}");
+    }
+
+    /// EPV-ADR-023: a TLS failure (the peer accepts then closes) gets the retry
+    /// and the fallback: default, default again, fallback.
+    #[test]
+    fn tls_failure_makes_default_retry_and_fallback_attempts() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            for stream in listener.incoming().take(3) {
+                drop(stream);
+            }
+        });
+        let addr = format!("127.0.0.1:{port}");
+
+        let error = connect_and_check("127.0.0.1", port, false, false).unwrap_err();
+        handle.join().unwrap();
+
+        assert_eq!(attempts(&addr), 3);
+        assert_eq!(error.to_string(), "Failed to connect to endpoint");
+    }
 }

@@ -40,10 +40,19 @@ threshold. Findings and the verdict never change the exit status on their own.
 - TLS 1.2 DHE key exchange is tiered by the server's DH size
   (`TlsCheckResult.peer_temp_key_bits`, new, optional): 3072 bits and above is an
   interim Warning, smaller or unknown stays Critical; the detail reads `DHE <bits>`.
+- The Negotiated Connection box shows `DHE <bits>` for groupless TLS 1.2 DHE and
+  `RSA` for static RSA key exchange (it read `Unknown`); the desktop app's
+  connection panel shows the same text.
+- The audit flag for `--no-verify` is labelled `Chain validation: enabled` or
+  `skipped (--no-verify)` in the saved-report header, the audit change lines
+  (`Chain validation changed from ... to ...`) and the desktop app's History;
+  the stored field name is unchanged.
 - Finding subjects name protocols `TLS 1.2` rather than OpenSSL's `TLSv1.2`;
   an audit entry recorded before this change may show one changed-finding line.
-- A failed default handshake is retried once before the legacy fallback, so a
-  transient error no longer yields `LEGACY_ONLY_ENDPOINT`; a negotiated TLS 1.3
+- A failed TLS handshake is retried once with the default profile before the
+  legacy fallback, so a transient error no longer yields `LEGACY_ONLY_ENDPOINT`;
+  a failure before the handshake starts (DNS, TCP connect or its timeout) is
+  returned at once, with no retry and no fallback. A negotiated TLS 1.3
   session proves TLS 1.3 support (no `NO_TLS13`, no redundant probe handshakes).
 - Reports saved with `--out` are plain text without ANSI colour codes; the
   terminal output keeps its colours.

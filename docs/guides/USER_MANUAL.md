@@ -422,7 +422,7 @@ ssl-toolbox verify-https --host example.com --fail-on at-risk
 | `--fail-on LEVEL` | No | Exit with status 3 when the endpoint risk is at or above `LEVEL` (`at-risk` or `interim`). Without it, findings never change the exit status. Also accepted by `verify-ldaps`, `verify-smtp` and `verify-sql-server` |
 
 **Output includes:**
-- Negotiated protocol version, cipher suite and key exchange group (`Key Exchange:`; for a TLS 1.2 DHE suite the server's DH size, such as `DHE 2048`; `Unknown` when OpenSSL reports none on TLS 1.3)
+- Negotiated protocol version, cipher suite and key exchange group (`Key Exchange:`; for a TLS 1.2 DHE suite the server's DH size, such as `DHE 2048`, and `RSA` for static RSA key exchange; `Unknown` otherwise)
 - TLS version support table (TLS 1.0, 1.1, 1.2, 1.3)
 - **Post-Quantum Key Exchange** box (HTTPS and LDAPS, whenever the server supports TLS 1.3, with or without `--full-scan`): one line per ML-KEM group the toolbox offered, `[+]` if the server accepted it and `[-]` if not
 - Optional full protocol/cipher-suite scan with `--full-scan` for HTTPS and LDAPS across the locally testable cipher set
@@ -460,7 +460,7 @@ The key exchange status is that of the group the server actually negotiated with
 
 **Exit codes.** `verify-*` exits 1 when the connection, the STARTTLS or TDS upgrade, or the TLS handshake fails, with or without `--fail-on`; the error is printed and no verdict is shown. Findings and the verdict never change the exit status on their own. With `--fail-on at-risk` the command exits 3 when the verdict is `AT RISK`; with `--fail-on interim` it exits 3 for `AT RISK` or `INTERIM`. The full report is printed first.
 
-**Saved reports.** A report written with `--out` is plain text: it carries no ANSI colour codes, though the terminal output keeps its colours.
+**Saved reports.** A report written with `--out` starts with a Validation Audit header whose `Chain validation:` line reads `enabled` or `skipped (--no-verify)`. The report is plain text: it carries no ANSI colour codes, though the terminal output keeps its colours.
 
 Connection timeout is 10 seconds for both TCP and TLS handshake.
 
