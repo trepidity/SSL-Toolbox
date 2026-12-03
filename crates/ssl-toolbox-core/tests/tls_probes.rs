@@ -198,7 +198,7 @@ fn cipher_scan_finds_the_suite_a_tls10_server_accepts() {
 /// (NULL encryption, anonymous key exchange) are found.
 ///
 /// The vendored OpenSSL 3.5.5 is built without RC4, DES, 3DES, IDEA and SEED, so
-/// those suites are unavailable locally (ARCHITECTURE.md §13); NULL and anonymous
+/// those suites are unavailable locally (EPV-ADR-006, EPV-ADR-101); NULL and anonymous
 /// suites are the weak suites it can speak.
 #[test]
 fn cipher_scan_finds_null_and_anonymous_suites() {

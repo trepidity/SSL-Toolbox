@@ -27,7 +27,7 @@ superseded_by: []
 - EPV-ADR-004 — findings do not change exit codes.
 - EPV-ADR-005 — the assessment is computed in core and carried inside `TlsCheckResult`.
 - EPV-ADR-006 … EPV-ADR-009 — unloadable weak suites, CBC finding scope, legacy-only endpoints, finding wording.
-- Legacy, governing until migrated: ARCHITECTURE.md §6 (report fields, full-scan model), §10.6 (front-end parity).
+- EPV-SPEC-102 — report fields; EPV-SPEC-103 — full-scan model; ARC-REQ-007 — front-end parity.
 
 ## Inputs and Outputs
 New types in `ssl_toolbox_core::cert_types` (re-exported from the crate root). All derive `Debug, Clone, PartialEq, Eq, Serialize, Deserialize`; enums also `Copy` and serialize as their variant name (e.g. `"Critical"`). Field names are snake_case on the wire.
@@ -89,7 +89,7 @@ None.
 | Probe handshakes (`probe_tls_versions`, cipher scan, group probes) | core → server | Security level 0; version probes use cipher list `ALL:COMPLEMENTOFALL:@SECLEVEL=0` (TLS ≤1.2) and default TLS 1.3 suites. EPV-ADR-003 |
 | Full-scan cipher lists | core | TLS 1.0/1.1 and TLS 1.2 lists gain weak suites: `RC4-SHA`, `RC4-MD5`, `ECDHE-RSA-RC4-SHA`, `ECDHE-ECDSA-RC4-SHA`, `DES-CBC-SHA`, `EDH-RSA-DES-CBC-SHA`, `EDH-RSA-DES-CBC3-SHA`, `ECDHE-RSA-DES-CBC3-SHA`, `IDEA-CBC-SHA`, `SEED-SHA`, `NULL-SHA`, `NULL-MD5`, `NULL-SHA256` (1.2 only), `EXP-RC4-MD5`, `EXP-DES-CBC-SHA`, `ADH-AES128-SHA`, `ADH-AES256-GCM-SHA384` (1.2 only), `AECDH-AES128-SHA`. The locally-testable filter (now evaluated at security level 0) still drops what the vendored build lacks; `tested_cipher_count` changes accordingly |
 | Group probes | core → server | HTTPS/LDAPS, TLS 1.3 supported (every check since EPV-ADR-010, proposed; originally full scan only): for each of `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, `MLKEM512`, `MLKEM768`, `MLKEM1024` accepted locally by `set_groups_list`, a TLS 1.3-pinned handshake with only that group; `supported` = handshake succeeded |
-| SMTP result | core | `connect_and_check_smtp` builds its result with `tls::check_result_from_tls_stream`, so the cipher uses the standard name (ARCHITECTURE.md §6.2) and gains `key_exchange_group` |
+| SMTP result | core | `connect_and_check_smtp` builds its result with `tls::check_result_from_tls_stream`, so the cipher uses the standard name (EPV-SPEC-102) and gains `key_exchange_group` |
 | Audit snapshot | ops | `ValidationSnapshot` gains `#[serde(default)] assessment_recorded: bool` (true for new snapshots), `key_exchange_group: Option<String>`, `pq_safe: bool`, `finding_codes: Vec<String>` (`"<CODE> <subject>"`, sorted). Comparison runs only when both snapshots have `assessment_recorded`: `Key exchange group changed from X to Y.`, `PQ-safe changed from no to yes.`, and `compare_set` on findings labelled `Security findings` |
 | CLI `render_tls_check_result` | CLI | "Negotiated Connection" gains `│  Key Exchange: <group or Unknown>`. Full-scan section lists group probes as `│  [+] X25519MLKEM768: Yes` under `PQ key exchange groups`. New box `┌─ Security Assessment ─` after validation: `│  Key Exchange:   <Status> — <detail>`, `│  Authentication: <Status> — <detail>`, `│  PQ-safe:        YES/NO` (green/red), blank line, then one line per finding `│  [CRITICAL] <subject>: <message>` (red), `[WARNING]` (yellow), `[INFO]` (plain); `│  No weak protocols, ciphers or keys found.` when no Critical/Warning |
 | CLI cert lines | CLI | `Public Key Bits: N` becomes `Public Key: <public_key_algorithm> <bits>-bit` (algorithm `Unknown` when empty) |

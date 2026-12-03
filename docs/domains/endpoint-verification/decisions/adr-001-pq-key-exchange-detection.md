@@ -30,7 +30,7 @@ Read the negotiated group after every default handshake with `openssl_sys::SSL_g
 | `peer_tmp_key()` | Safe API | Hybrid ML-KEM keys are provider keys without a stable id; unreliable |
 
 ## Rationale
-Shows what a client on the same OpenSSL actually negotiates (the toolbox's stated scan philosophy, ARCHITECTURE.md §13) at zero extra cost, and covers all four protocols.
+Shows what a client on the same OpenSSL actually negotiates (the toolbox's stated scan philosophy, EPV-ADR-101) at zero extra cost, and covers all four protocols.
 
 ## Consequences
 - Positive: PQ readiness on every protocol.

@@ -4,7 +4,7 @@
 //! passphrases the operation needs, hands a single [`OpRequest`] to
 //! `ssl-toolbox-ops`, and renders the structured result for a terminal. All
 //! orchestration lives in the ops crate so the CLI and the GUI cannot drift
-//! apart (ARCHITECTURE.md §2.1a, §10.6).
+//! apart (ARC-SPEC-003, ARC-REQ-007).
 
 mod display;
 
@@ -1173,7 +1173,7 @@ fn render_ca_requests(requests: &[ssl_toolbox_ops::workflow::CaRequestRecord]) -
 
 /// Report the credential situation without printing the credential.
 ///
-/// Only the client ID's length is shown — ARCHITECTURE.md §11.3 rule 1 keeps
+/// Only the client ID's length is shown — ARC-REQ-008 FR-1 and FR-6 keep
 /// the value itself off stdout even under `--debug`.
 fn render_credential_status(status: &credentials::CredentialStatus) -> String {
     let mut out = String::new();
@@ -1621,7 +1621,7 @@ mod tests {
     };
     use ssl_toolbox_ops::workflow::ActionKind;
 
-    /// Parity is an architectural contract (ARCHITECTURE.md §10.6): if the
+    /// Parity is an architectural contract (ARC-REQ-007): if the
     /// desktop app can store CA credentials and the CLI cannot, the two
     /// front-ends have already drifted. This pins the CLI half of that surface.
     #[test]

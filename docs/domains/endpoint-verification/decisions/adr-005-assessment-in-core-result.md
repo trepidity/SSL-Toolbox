@@ -17,7 +17,7 @@ superseded_by: []
 Where the assessment lives and is computed.
 
 ## Question and Context
-Both front-ends must show identical findings (ARCHITECTURE.md §10.6). The assessment could be computed in ops, in each front-end, or in core.
+Both front-ends must show identical findings (ARC-REQ-007). The assessment could be computed in ops, in each front-end, or in core.
 
 ## Decision
 `ssl_toolbox_core::assessment::assess` is a pure function over `TlsCheckResult`; each `connect_and_check*` stores its output in `TlsCheckResult.assessment`.

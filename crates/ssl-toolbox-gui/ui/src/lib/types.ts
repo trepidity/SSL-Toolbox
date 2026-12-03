@@ -582,7 +582,7 @@ export type CredentialSource = "environment" | "vault";
  * What the UI is allowed to know about the stored credentials.
  *
  * The client ID is deliberately absent — only its length crosses the boundary.
- * See `CredentialStatus` in Rust and ARCHITECTURE.md §11.3 rule 1.
+ * See `CredentialStatus` in Rust and ARC-REQ-008 FR-1 and FR-6.
  */
 export interface CredentialStatus {
   environmentOverride: boolean;

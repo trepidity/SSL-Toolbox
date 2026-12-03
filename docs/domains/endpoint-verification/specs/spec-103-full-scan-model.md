@@ -25,10 +25,10 @@ superseded_by: []
 ## Inputs and Outputs
 When `--full-scan` is passed to `verify-https` or `verify-ldaps`, the tool runs protocol-pinned handshakes for each locally testable cipher suite, per protocol version:
 
-| Protocol | Named ciphers |
+| Protocol | Candidate ciphers (`crates/ssl-toolbox-core/src/tls.rs`) |
 | --- | --- |
-| TLS 1.0 / TLS 1.1 | 11 (ECDHE/DHE + RSA/DSA + AES-128/256 + DES-CBC3) |
-| TLS 1.2 | 26 (GCM + CBC + CHACHA20-POLY1305) |
+| TLS 1.0 / TLS 1.1 | 27: 11 standard (ECDHE/DHE + RSA/DSA + AES-128/256 + DES-CBC3) plus 16 weak suites per EPV-SPEC-001 (RC4, DES, 3DES variants, IDEA, SEED, NULL, EXPORT, anonymous) |
+| TLS 1.2 | 44: 26 standard (GCM + CBC + CHACHA20-POLY1305) plus 18 weak suites per EPV-SPEC-001 |
 | TLS 1.3 | 5 (`TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256`, `TLS_AES_128_GCM_SHA256`, `TLS_AES_128_CCM_SHA256`, `TLS_AES_128_CCM_8_SHA256`) |
 
 A cipher is locally testable when the vendored OpenSSL accepts it via `set_cipher_list` (non-1.3) or `set_ciphersuites` (1.3). The report's `tested_cipher_count` reflects the locally testable subset for each protocol — not the superset.
@@ -52,4 +52,4 @@ None.
 Source: ARCHITECTURE.md §6.3 at commit 067d558. Overlaps with EPV-SPEC-001 / EPV-SPEC-002 are cited, not restated.
 
 ## Open Questions
-The cipher counts (11/26/5) are the legacy text's; EPV-ADR-003 and EPV-ADR-006 (probe security level and unloadable suites) may have changed which are locally testable. Not reconciled here.
+None. Candidate counts reconciled with the code on 2026-12-03 after EPV-PLAN-001 Task 1 added the weak suites; which of them are locally testable is EPV-ADR-006.

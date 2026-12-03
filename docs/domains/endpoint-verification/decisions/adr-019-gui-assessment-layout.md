@@ -29,7 +29,7 @@ Verdict banner first, with the CLI verdict text and `risk.reasons` verbatim; "Se
 | Separate assessment tab | Less scrolling | Splits the verdict from its evidence |
 
 ## Rationale
-Parity with the CLI (ARCHITECTURE.md §10.6) and EPV-ADR-009.
+Parity with the CLI (ARC-REQ-007) and EPV-ADR-009.
 
 ## Consequences
 - Positive: same information and wording in both front-ends.

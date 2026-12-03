@@ -27,6 +27,14 @@ The audit log now records the key exchange group, PQ-safe, the findings and the
 risk level, and the run-to-run comparison reports changes to them. Entries written
 before this release carry none of these and produce no assessment lines.
 
+### docs: governing documents migrated to project records
+
+`ARCHITECTURE.md`, `CONTRIBUTING.md` rules and the hive design are now records
+under `docs/domains/` (domains ARC, CSR, PFX, EPV, FMT, CA, WFL; index in
+`docs/domains/README.md`). `ARCHITECTURE.md` moved to `docs/history/` with a
+section-to-record map; the user manual moved to `docs/guides/USER_MANUAL.md`.
+Code comments cite record IDs instead of `ARCHITECTURE.md` sections.
+
 ### perf: CA operations reuse their access token, and time out
 
 Every CA call re-authenticated before doing its work, so each operation cost two
@@ -36,7 +44,7 @@ search: filling in dates for a 25-row page drops from 50 requests to 26.
 work now is the whole point of it.
 
 CA requests also gained a 30-second timeout. They previously had none, against
-ARCHITECTURE.md §12.10 — a stalled connection hung the desktop app with no way
+ARC-REQ-010 — a stalled connection hung the desktop app with no way
 out but force-quitting it.
 
 ### feat: find a certificate the CA has already issued

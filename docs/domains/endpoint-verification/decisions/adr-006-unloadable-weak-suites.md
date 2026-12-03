@@ -25,12 +25,12 @@ Keep those names in the scan lists (inert, filtered by the locally-testable chec
 ## Alternatives
 | Option | Benefits | Costs or limitations |
 | --- | --- | --- |
-| Accept, keep inert names | No new dependency; consistent with ARCHITECTURE.md §13 | A server offering only 3DES as a fallback is not flagged by the scan |
+| Accept, keep inert names | No new dependency; consistent with EPV-ADR-101 | A server offering only 3DES as a fallback is not flagged by the scan |
 | Build OpenSSL with enable-weak-ssl-ciphers / legacy | Full detection | Changes the vendored crypto for every operation; larger attack surface |
 | Hand-crafted ClientHello prober | Full detection, no weak crypto linked | Large new code surface |
 
 ## Rationale
-ARCHITECTURE.md §13 already accepts 'locally testable only'; changing the vendored build for a scanner feature is the worse trade.
+EPV-ADR-101 already accepts 'locally testable only'; changing the vendored build for a scanner feature is the worse trade.
 
 ## Consequences
 - Positive: no change to the shipped crypto.

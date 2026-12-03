@@ -142,7 +142,7 @@ impl SanName {
 /// description of a config this tool generates; a summary is a partial reading of
 /// a config someone else wrote, where every field may be absent and anything the
 /// toolbox does not model is reported rather than dropped. Nothing is ever
-/// rewritten from a summary — see `ARCHITECTURE.md` §4.5.
+/// rewritten from a summary — see CSR-ADR-003 and CSR-SPEC-010.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigSummary {

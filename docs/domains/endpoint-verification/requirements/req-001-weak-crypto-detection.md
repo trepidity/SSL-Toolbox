@@ -15,7 +15,7 @@ superseded_by: []
 
 ## Scope
 - Included: `verify-https`, `verify-ldaps`, `verify-smtp`, `verify-sql-server` (CLI and GUI, via `OpRequest::VerifyEndpoint`); the negotiated connection, the version probe, the `--full-scan` cipher scan and every certificate the server presents.
-- Excluded: suites the vendored OpenSSL cannot load (ARCHITECTURE.md §13 "Cipher scan is locally testable only"); SMTP and SQL Server version probing and cipher scan (ARCHITECTURE.md §13); process exit codes (EPV-ADR-004).
+- Excluded: suites the vendored OpenSSL cannot load (EPV-ADR-101); SMTP and SQL Server version probing and cipher scan (EPV-ADR-102, EPV-ADR-103); process exit codes (EPV-ADR-004).
 
 ## Business Requirements
 1. BR-1 — An operator verifying an endpoint learns, without a second scanner, whether it offers deprecated protocols, weak cipher suites or weak certificate cryptography, so the weakness can be fixed before it is exploited.
