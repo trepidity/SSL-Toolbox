@@ -20,7 +20,7 @@ EPV-EFF-001 closure remediation.
 Closure review Minor 4: any default-handshake error, including a transient TCP error, triggered the probe-profile fallback, and a successful fallback asserted that a default modern client cannot connect.
 
 ## Decision
-When the default handshake fails, it is retried once with the default profile. Only if the retry also fails does the probe-profile fallback run; `LEGACY_ONLY_ENDPOINT` is emitted only when the fallback succeeds after both default attempts failed. A successful default retry is assessed normally with no legacy finding.
+When the default handshake fails, it is retried once with the default profile. Only if the retry also fails does the probe-profile fallback run; `LEGACY_ONLY_ENDPOINT` is emitted only when the fallback succeeds after both default attempts failed. A successful default retry is assessed normally with no legacy finding. A failure before the TLS handshake starts (DNS resolution, TCP connect or its timeout) is returned at once with no retry and no fallback, so an unreachable host costs one connect timeout, not three.
 
 ## Alternatives
 | Option | Benefits | Costs or limitations |
@@ -33,7 +33,7 @@ A repeat failure of the default profile is the observable fact the finding claim
 
 ## Consequences
 - Positive: closes the closure-review item.
-- Negative: One extra handshake on failing endpoints.
+- Negative: One extra handshake on endpoints whose TLS handshake fails.
 - Follow-up: None.
 
 ## Dependencies

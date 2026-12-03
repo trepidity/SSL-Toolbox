@@ -102,7 +102,7 @@ None.
 | A group not supported by the vendored OpenSSL | Probe omitted from `pq_group_probes` | None |
 | Old audit entries without assessment fields | No assessment comparison lines; no spurious changes | Next run compares |
 | Old JSON without new fields | Deserializes with defaults | None |
-| Default handshake fails (HTTPS/LDAPS) | Retry once with the default profile (EPV-ADR-023); if that fails, retry with probe profile; on success assess and add `LEGACY_ONLY_ENDPOINT`; else original error — EPV-ADR-008, proposed | None |
+| Default handshake fails (HTTPS/LDAPS) | Retry once with the default profile (EPV-ADR-023; a DNS/TCP-connect failure returns at once); if that fails, retry with probe profile; on success assess and add `LEGACY_ONLY_ENDPOINT`; else original error — EPV-ADR-008, proposed | None |
 | Suite not loadable by the vendored OpenSSL (RC4, DES, 3DES, IDEA, SEED, EXPORT) | Not probed by the full scan; classified only if negotiated — EPV-ADR-006, proposed | None |
 
 ## Verification Obligations

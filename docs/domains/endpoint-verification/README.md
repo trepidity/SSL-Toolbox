@@ -45,6 +45,11 @@ Prefix `EPV`. TLS endpoint verification (HTTPS, LDAPS, SMTP, SQL Server): probes
 | [EPV-ADR-028](decisions/adr-028-unsent-root-not-examined.md) | Deferred: a root the server does not send is not examined | proposed | Presented certificates only |
 | [EPV-ADR-029](decisions/adr-029-self-signed-heuristic.md) | Declined: the self-signed heuristic stays `common_name == issuer` | proposed | Spec-mandated; rare trigger |
 | [EPV-ADR-030](decisions/adr-030-no-verify-skips-chain-only.md) | `--no-verify` skips chain trust validation only | proposed | Hostname and expiry still checked |
+| [EPV-ADR-031](decisions/adr-031-negotiated-box-dhe-size.md) | The Negotiated Connection box names groupless DHE with its size | proposed | Closure remediation |
+| [EPV-ADR-032](decisions/adr-032-chain-validation-label.md) | Audit and report labels say "Chain validation" | proposed | Closure remediation |
+| [EPV-ADR-033](decisions/adr-033-pq-not-selected-suffix-wording.md) | Wording of the PQ-accepted-but-not-selected suffix | proposed | Closure remediation |
+| [EPV-ADR-034](decisions/adr-034-dhe-subject-stays-dhe.md) | The groupless DHE finding subject stays `DHE` | proposed | Closure remediation |
+| [EPV-ADR-035](decisions/adr-035-group-probes-for-non-target-negotiated-group.md) | All ML-KEM group probes run when the negotiated group is not a probe target | proposed | Closure remediation |
 | [EPV-ADR-101](decisions/adr-101-cipher-scan-locally-testable-only.md) | The cipher scan covers only locally testable suites | proposed | --full-scan probes ciphers the vendored OpenSSL can load, not everything a server might offer |
 | [EPV-ADR-102](decisions/adr-102-smtp-no-version-probe-or-scan.md) | SMTP STARTTLS has no version probing or cipher scan | proposed | Each extra handshake costs a full EHLO->STARTTLS preamble and a new connection |
 | [EPV-ADR-103](decisions/adr-103-sql-server-no-version-probe-or-scan.md) | SQL Server has no version probing or cipher scan | proposed | Each probe needs a fresh connection and TDS negotiation; the check stops before LOGIN7 |
