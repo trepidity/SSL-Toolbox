@@ -17,6 +17,7 @@ Prefix `CA`. CA plugin trait and the Sectigo integration.
 | [CA-ADR-002](decisions/adr-002-default-term-is-longest.md) | Sectigo submission defaults to the longest available term | proposed | When term_days is None, pick the maximum of profile.terms |
 | [CA-ADR-003](decisions/adr-003-test-auth-is-a-token-fetch.md) | `test_auth` fetches a token and nothing else | proposed | Credential checks must not depend on a valid organisation ID or have CA-side effects |
 | [CA-ADR-004](decisions/adr-004-search-enriches-dates-by-default.md) | Search fills status and dates by default at the cost of one request per row | proposed | include_dates is a flag, on by default; page size is the operator's lever |
+| [CA-ADR-005](decisions/adr-005-sectigo-token-cache.md) | Sectigo access tokens are cached in memory for reuse | accepted | Owner ruling: 4-minute in-memory cache; test_auth bypasses it |
 
 ## Specifications
 

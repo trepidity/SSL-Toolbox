@@ -21,6 +21,7 @@ superseded_by: []
 - ARC-REQ-008 — tokens never reach logs.
 - CA-ADR-003 — test_auth is a token fetch only.
 - CA-SPEC-012 — token cache and timeouts.
+- CA-ADR-005 — tokens cached in memory for 4 minutes.
 
 ## Inputs and Outputs
 OAuth 2.0 client credentials grant, `application/x-www-form-urlencoded`:
@@ -52,4 +53,4 @@ Bearer token 401s propagate as errors (CA-SPEC-010).
 Source: ARCHITECTURE.md §9.1 at commit 067d558.
 
 ## Open Questions
-The legacy text says the token "is fetched fresh on every API call — there is no in-memory cache", while §9.8 says a bearer token is cached for `TOKEN_LIFETIME` (4 minutes). §9.8 reads as the later text; both are kept (CA-SPEC-012).
+None. Token caching is CA-ADR-005 (CA-SPEC-012); the legacy "no in-memory cache" sentence is superseded.
