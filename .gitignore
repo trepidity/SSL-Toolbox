@@ -18,3 +18,6 @@ crates/ssl-toolbox-gui/ui/node_modules/
 crates/ssl-toolbox-gui/ui/dist/
 # Written by tauri-build from capabilities/ at compile time
 crates/ssl-toolbox-gui/gen/schemas/
+
+# Local evidence: screenshots, command output, logs, review and task reports, baselines
+docs/evidence/
