@@ -287,7 +287,11 @@ export function VerifyView({ protocol }: { protocol: EndpointProtocol }) {
                 <dt>Strength</dt>
                 <dd>{found.result.cipher.bits} bits</dd>
                 <dt>Key exchange</dt>
-                <dd>{found.result.key_exchange_group ?? "Unknown"}</dd>
+                <dd>
+                  {/* EPV-ADR-031: core's text; the fallbacks cover results recorded earlier. */}
+                  {found.result.assessment.pq.negotiated_key_exchange ||
+                    (found.result.key_exchange_group ?? "Unknown")}
+                </dd>
               </dl>
             </Panel>
 

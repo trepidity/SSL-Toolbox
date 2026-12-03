@@ -52,6 +52,7 @@ pub fn assess(result: &TlsCheckResult) -> CryptoAssessment {
             authentication,
             authentication_detail,
             pq_safe,
+            negotiated_key_exchange: negotiated_key_exchange(result),
         },
         risk,
     }
@@ -479,6 +480,23 @@ fn key_exchange_status(result: &TlsCheckResult) -> (PqStatus, String) {
         detail.push_str(&extra.join(", "));
     }
     (status, detail)
+}
+
+/// The key exchange the Negotiated Connection line shows (EPV-ADR-031): the
+/// negotiated group; for a groupless connection `DHE <bits>` when the suite is
+/// DHE and the size is known, `RSA` for static RSA; `Unknown` otherwise.
+pub fn negotiated_key_exchange(result: &TlsCheckResult) -> String {
+    if let Some(group) = result.key_exchange_group.as_deref() {
+        return group.to_string();
+    }
+    if let Some(bits) = groupless_dhe_bits(result) {
+        return format!("DHE {bits}");
+    }
+    let suite = SuiteName::new(&result.cipher.name);
+    if !is_unnamed(&result.cipher.name) && !suite.is_tls13() && suite.key_exchange_kind() == "RSA" {
+        return "RSA".to_string();
+    }
+    "Unknown".to_string()
 }
 
 /// The DH size of a groupless TLS 1.2 DHE suite, when the handshake recorded it
@@ -1457,6 +1475,64 @@ mod tests {
                 .iter()
                 .any(|f| f.code == "NO_TLS13")
         );
+    }
+
+    /// EPV-ADR-031: the Negotiated Connection line for a groupless connection.
+    #[test]
+    fn negotiated_key_exchange_text_covers_group_dhe_rsa_and_unknown() {
+        let cases = [
+            // (suite, protocol, group, peer bits, expected)
+            (
+                "TLS_AES_256_GCM_SHA384",
+                "TLSv1.3",
+                Some("X25519"),
+                None,
+                "X25519",
+            ),
+            (
+                "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+                "TLSv1.2",
+                None,
+                Some(2048),
+                "DHE 2048",
+            ),
+            (
+                "DHE-RSA-AES128-GCM-SHA256",
+                "TLSv1.2",
+                None,
+                Some(3072),
+                "DHE 3072",
+            ),
+            (
+                "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+                "TLSv1.2",
+                None,
+                None,
+                "Unknown",
+            ),
+            ("TLS_RSA_WITH_AES_128_CBC_SHA", "TLSv1.2", None, None, "RSA"),
+            ("AES128-SHA", "TLSv1.2", None, Some(4096), "RSA"),
+            (
+                "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+                "TLSv1.2",
+                None,
+                Some(256),
+                "Unknown",
+            ),
+            ("TLS_AES_256_GCM_SHA384", "TLSv1.3", None, None, "Unknown"),
+            ("Unknown", "TLSv1.2", None, None, "Unknown"),
+        ];
+        for (suite, protocol, group, bits, expected) in cases {
+            let mut result = base_result(suite, 128, protocol);
+            result.key_exchange_group = group.map(str::to_string);
+            result.peer_temp_key_bits = bits;
+            assert_eq!(
+                negotiated_key_exchange(&result),
+                expected,
+                "{suite} {bits:?}"
+            );
+            assert_eq!(assess(&result).pq.negotiated_key_exchange, expected);
+        }
     }
 
     /// EPV-ADR-026: finding subjects name protocols `SSL 3.0`..`TLS 1.3`, not

@@ -331,7 +331,7 @@ pub fn render_tls_check_result(result: &TlsCheckResult, label: &str) -> String {
     writeln!(
         &mut output,
         "│  Key Exchange: {}",
-        result.key_exchange_group.as_deref().unwrap_or("Unknown")
+        ssl_toolbox_core::assessment::negotiated_key_exchange(result)
     )
     .unwrap();
     writeln!(
@@ -907,6 +907,7 @@ mod tests {
                     key_exchange_detail: "X25519".to_string(),
                     authentication: PqStatus::Vulnerable,
                     authentication_detail: "RSA 2048".to_string(),
+                    negotiated_key_exchange: "X25519".to_string(),
                     pq_safe: false,
                 },
                 risk: EndpointRisk {
@@ -979,6 +980,26 @@ mod tests {
             rendered.contains("│  Key Exchange: Unknown\n"),
             "{rendered}"
         );
+    }
+
+    /// EPV-ADR-031: groupless DHE shows its size, static RSA shows `RSA`.
+    #[test]
+    fn negotiated_connection_shows_dhe_size_and_static_rsa() {
+        let mut result = assessed_result(RiskLevel::AtRisk, Vec::new());
+        result.key_exchange_group = None;
+        result.cipher.name = "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256".to_string();
+        result.cipher.protocol = "TLSv1.2".to_string();
+        result.peer_temp_key_bits = Some(2048);
+        let rendered = render_tls_check_result(&result, "HTTPS Endpoint Verification");
+        assert!(
+            rendered.contains("│  Key Exchange: DHE 2048\n"),
+            "{rendered}"
+        );
+
+        result.cipher.name = "TLS_RSA_WITH_AES_128_CBC_SHA".to_string();
+        result.peer_temp_key_bits = None;
+        let rendered = render_tls_check_result(&result, "HTTPS Endpoint Verification");
+        assert!(rendered.contains("│  Key Exchange: RSA\n"), "{rendered}");
     }
 
     /// EPV-SPEC-001 V-5 / EPV-SPEC-002 V-4: the probe box, after TLS Version

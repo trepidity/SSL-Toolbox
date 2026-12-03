@@ -93,6 +93,8 @@ export interface PqReadiness {
   authentication: PqStatus;
   authentication_detail: string;
   pq_safe: boolean;
+  /** Negotiated Connection key exchange text (EPV-ADR-031); empty on older results. */
+  negotiated_key_exchange: string;
 }
 
 export interface EndpointRisk {

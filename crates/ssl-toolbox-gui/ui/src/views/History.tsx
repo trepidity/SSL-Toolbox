@@ -60,6 +60,10 @@ export function HistoryView({ recentJobs }: { recentJobs: JobRecord[] }) {
                     <div className="summary mono">
                       {entry.host}:{entry.port}
                     </div>
+                    {/* EPV-ADR-032: the wire field is certificate_validation_requested. */}
+                    {entry.certificate_validation_requested ? null : (
+                      <div className="muted small">Chain validation: skipped (--no-verify)</div>
+                    )}
                     {entry.error ? (
                       <div className="muted small summary">{entry.error}</div>
                     ) : entry.comparison.changes.length > 0 ? (

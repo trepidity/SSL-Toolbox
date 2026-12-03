@@ -290,9 +290,9 @@ fn build_comparison(
     }
     if previous.certificate_validation_requested != certificate_validation_requested {
         changes.push(format!(
-            "Certificate validation request changed from {} to {}.",
-            bool_label(previous.certificate_validation_requested),
-            bool_label(certificate_validation_requested)
+            "Chain validation changed from {} to {}.",
+            chain_validation_label(previous.certificate_validation_requested),
+            chain_validation_label(certificate_validation_requested)
         ));
     }
     if previous.full_scan != full_scan {
@@ -663,6 +663,16 @@ fn status_label(status: ValidationAuditStatus) -> &'static str {
     }
 }
 
+/// EPV-ADR-032: what the `certificate_validation_requested` field means to a
+/// reader. `--no-verify` skips the chain check only.
+pub fn chain_validation_label(requested: bool) -> &'static str {
+    if requested {
+        "enabled"
+    } else {
+        "skipped (--no-verify)"
+    }
+}
+
 fn bool_label(value: bool) -> &'static str {
     if value { "enabled" } else { "disabled" }
 }
@@ -775,6 +785,7 @@ mod tests {
                 authentication: PqStatus::Vulnerable,
                 authentication_detail: String::new(),
                 pq_safe,
+                negotiated_key_exchange: String::new(),
             },
             risk: EndpointRisk {
                 level,
@@ -1033,6 +1044,44 @@ mod tests {
                 .changes
                 .iter()
                 .any(|item| item.contains("Supported TLS versions changed"))
+        );
+    }
+
+    /// EPV-ADR-032: the validation flag is reported as chain validation.
+    #[test]
+    fn comparison_reports_chain_validation_change_with_the_adr_032_label() {
+        let previous = build_success_entry(
+            ActionKind::VerifyHttps,
+            "example.com",
+            443,
+            true,
+            false,
+            &sample_result(),
+            None,
+        );
+        let current = build_success_entry(
+            ActionKind::VerifyHttps,
+            "example.com",
+            443,
+            false,
+            false,
+            &sample_result(),
+            Some(&previous),
+        );
+
+        assert!(
+            current.comparison.changes.contains(
+                &"Chain validation changed from enabled to skipped (--no-verify).".to_string()
+            ),
+            "{:?}",
+            current.comparison.changes
+        );
+        assert!(
+            !current
+                .comparison
+                .changes
+                .iter()
+                .any(|item| item.contains("Certificate validation request"))
         );
     }
 

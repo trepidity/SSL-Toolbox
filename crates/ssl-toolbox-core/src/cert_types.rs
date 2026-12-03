@@ -291,6 +291,11 @@ pub struct PqReadiness {
     pub authentication: PqStatus,
     pub authentication_detail: String,
     pub pq_safe: bool,
+    /// What the Negotiated Connection line shows for the key exchange
+    /// (EPV-ADR-031): the group, `DHE <bits>`, `RSA` or `Unknown`. Empty on
+    /// results recorded before the field existed.
+    #[serde(default)]
+    pub negotiated_key_exchange: String,
 }
 
 /// How exposed an endpoint is. Ordered: `AtRisk` > `Interim` > `NotAtRisk`.
@@ -429,6 +434,7 @@ mod tests {
                 authentication: PqStatus::Unknown,
                 authentication_detail: String::new(),
                 pq_safe: false,
+                negotiated_key_exchange: String::new(),
             }
         );
         assert_eq!(
@@ -514,6 +520,7 @@ mod tests {
                 authentication: PqStatus::Vulnerable,
                 authentication_detail: "a".to_string(),
                 pq_safe: false,
+                negotiated_key_exchange: String::new(),
             },
             risk: EndpointRisk {
                 level: RiskLevel::Interim,

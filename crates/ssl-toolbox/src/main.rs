@@ -1572,12 +1572,8 @@ fn render_verify_results_report(
         audit_entry.host, audit_entry.port
     ));
     output.push_str(&format!(
-        "Certificate Validation: {}\n",
-        if audit_entry.certificate_validation_requested {
-            "Enabled"
-        } else {
-            "Disabled"
-        }
+        "Chain validation: {}\n",
+        audit::chain_validation_label(audit_entry.certificate_validation_requested)
     ));
     output.push_str(&format!(
         "Full Scan: {}\n",
@@ -2028,6 +2024,19 @@ mod tests {
 
         assert!(rendered.contains("Timestamp (UTC): 2024-01-01T00:00:00Z"));
         assert!(rendered.contains("Action: Verify LDAPS Endpoint"));
+        // EPV-ADR-032
+        assert!(
+            rendered.contains("Chain validation: enabled\n"),
+            "{rendered}"
+        );
+        assert!(!rendered.contains("Certificate Validation:"));
+        let mut skipped = audit_entry.clone();
+        skipped.certificate_validation_requested = false;
+        let rendered_skipped = render_verify_results_report("body", Some(&skipped));
+        assert!(
+            rendered_skipped.contains("Chain validation: skipped (--no-verify)\n"),
+            "{rendered_skipped}"
+        );
         assert!(rendered.contains("Compared To: 2023-12-31T00:00:00Z"));
         assert!(rendered.contains("- Leaf certificate SHA256 fingerprint changed."));
         assert!(rendered.ends_with("raw report body"));
