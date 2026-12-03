@@ -3672,6 +3672,7 @@ dependencies = [
  "cliclack",
  "crossterm",
  "dotenvy",
+ "openssl",
  "serde",
  "serde_json",
  "ssl-toolbox-ca",

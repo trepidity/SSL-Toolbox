@@ -6,6 +6,27 @@ All notable changes to ssl-toolbox are documented here.
 
 ## [Unreleased]
 
+### feat: endpoint risk verdict, post-quantum readiness and weak-crypto findings in verify output
+
+Implements EPV-REQ-001, EPV-REQ-002 and EPV-REQ-003 for the CLI. `verify-*` now
+ends with a **Security Assessment** box: a verdict (`AT RISK`, `INTERIM`,
+`NOT AT RISK`), the key-exchange and authentication post-quantum status, a PQ-safe
+yes/no, and one line per finding (legacy protocols, weak ciphers, classical key
+exchange, RSA/EC certificate keys, failed certificate checks). The wording comes
+from core, so the GUI shows the same text. "Negotiated Connection" gains the
+negotiated key exchange group, and HTTPS/LDAPS show a **Post-Quantum Key
+Exchange** box of ML-KEM group probes on every run, not only `--full-scan`.
+Certificate lines read `Public Key: EC P-384 384-bit` instead of `Public Key Bits`.
+
+New opt-in `--fail-on at-risk|interim` on `verify-https`, `verify-ldaps`,
+`verify-smtp` and `verify-sql-server` exits 3 when the verdict is at or above the
+threshold. Exit codes are otherwise unchanged; with `--fail-on`, a failed
+connection exits 1 rather than reporting no verdict.
+
+The audit log now records the key exchange group, PQ-safe, the findings and the
+risk level, and the run-to-run comparison reports changes to them. Entries written
+before this release carry none of these and produce no assessment lines.
+
 ### perf: CA operations reuse their access token, and time out
 
 Every CA call re-authenticated before doing its work, so each operation cost two

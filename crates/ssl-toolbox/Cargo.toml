@@ -20,3 +20,6 @@ serde_json.workspace = true
 [features]
 default = ["sectigo"]
 sectigo = ["dep:ssl-toolbox-ca-sectigo", "ssl-toolbox-ops/sectigo"]
+
+[dev-dependencies]
+openssl.workspace = true

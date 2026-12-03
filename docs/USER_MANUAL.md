@@ -408,6 +408,7 @@ ssl-toolbox verify-https --host example.com --port 8443
 ssl-toolbox verify-https --host example.com --no-verify
 ssl-toolbox verify-https --host example.com --out verify-https.txt
 ssl-toolbox verify-https --host example.com --export-certs example-certs
+ssl-toolbox verify-https --host example.com --fail-on at-risk
 ```
 
 | Flag | Required | Description |
@@ -418,14 +419,44 @@ ssl-toolbox verify-https --host example.com --export-certs example-certs
 | `--full-scan` | No | Probe each protocol version against the locally testable cipher-suite set |
 | `--out`, `-o` | No | Save the verification report to a file |
 | `--export-certs DIR` | No | Save the returned certificate chain as one PEM file per certificate in `DIR` |
+| `--fail-on LEVEL` | No | Exit with status 3 when the endpoint risk is at or above `LEVEL` (`at-risk` or `interim`). Without it, findings never change the exit status. Also accepted by `verify-ldaps`, `verify-smtp` and `verify-sql-server` |
 
 **Output includes:**
-- Negotiated protocol version and cipher suite
+- Negotiated protocol version, cipher suite and key exchange group (`Key Exchange:`; `Unknown` when OpenSSL reports none, for example static RSA)
 - TLS version support table (TLS 1.0, 1.1, 1.2, 1.3)
+- **Post-Quantum Key Exchange** box (HTTPS and LDAPS, whenever the server supports TLS 1.3, with or without `--full-scan`): one line per ML-KEM group the toolbox offered, `[+]` if the server accepted it and `[-]` if not
 - Optional full protocol/cipher-suite scan with `--full-scan` for HTTPS and LDAPS across the locally testable cipher set
+- Full certificate chain with SANs. Each certificate's key is shown as `Public Key: <algorithm> <bits>-bit`, with the curve for EC keys (for example `Public Key: EC P-384 384-bit`)
 - Certificate validation: hostname match, expiry check, chain verification
-- Full certificate chain with SANs
+- **Security Assessment** box, last (see below)
 - Optional PEM export of the returned certificate chain, written in displayed chain order
+
+**Security Assessment.** The box opens with the endpoint verdict, then post-quantum status, then one line per finding, most severe first:
+
+```text
+┌─ Security Assessment ───────────────────────────────────────
+│  Verdict:        AT RISK
+│  Key Exchange:   Hybrid — X25519MLKEM768
+│  Authentication: Vulnerable — EC 256
+│  PQ-safe:        NO
+│
+│  [CRITICAL] leaf example.com: Certificate key is EC P-256, ...
+│  [WARNING] intermediate 2 Example Root: Certificate key is EC P-384, ...
+│  [INFO] X25519MLKEM768: Key exchange uses a post-quantum ML-KEM group.
+└────────────────────────────────────────────────────────────────
+```
+
+| Verdict | Meaning |
+|---|---|
+| `AT RISK` (red) | At least one Critical finding: weak protocol, cipher or key; classical-only key exchange; an RSA/EC/EdDSA/DSA certificate key outside the interim tier; or a failed certificate check |
+| `INTERIM — stopgap crypto, plan migration` (yellow) | No Critical findings, but at least one Warning, for example RSA 2048 or 3072 or P-384 keys, which are stopgaps rather than post-quantum safe |
+| `NOT AT RISK` (green) | No Critical or Warning findings |
+
+`PQ-safe: YES` (green) needs a hybrid or pure post-quantum key exchange and a chain that is post-quantum end to end (ML-DSA or SLH-DSA). With no Critical or Warning findings the box also prints `No weak protocols, ciphers or keys found.` The finding lines are the reasons behind the verdict.
+
+`--no-verify` skips the certificate checks, so a failed check cannot appear as a finding; the verdict then reflects the crypto only.
+
+**Exit codes.** By default `verify-*` exits as it always has. With `--fail-on at-risk` the command exits 3 when the verdict is `AT RISK`; with `--fail-on interim` it exits 3 for `AT RISK` or `INTERIM`. The full report is printed first. If the connection fails, the command exits 1 instead of reporting a verdict.
 
 Connection timeout is 10 seconds for both TCP and TLS handshake.
 
@@ -445,6 +476,7 @@ ssl-toolbox verify-ldaps --host ldap.example.com --ldap-config-test
 ssl-toolbox verify-ldaps --host ldap.example.com --ldap-config-test --ldap-bind-dn "cn=reader,dc=example,dc=com"
 ssl-toolbox verify-ldaps --host ldap.example.com --out verify-ldaps.txt
 ssl-toolbox verify-ldaps --host ldap.example.com --export-certs ldap-certs
+ssl-toolbox verify-ldaps --host ldap.example.com --fail-on interim
 ```
 
 | Flag | Required | Description |
@@ -459,6 +491,7 @@ ssl-toolbox verify-ldaps --host ldap.example.com --export-certs ldap-certs
 | `--ldap-bind-password` | No | Password for `--ldap-bind-dn`; prompted if omitted |
 | `--out`, `-o` | No | Save the verification report to a file |
 | `--export-certs DIR` | No | Save the returned certificate chain as one PEM file per certificate in `DIR` |
+| `--fail-on LEVEL` | No | Exit with status 3 when the endpoint risk is at or above `LEVEL` (`at-risk` or `interim`) |
 
 ### verify-smtp
 
@@ -468,6 +501,7 @@ Verify a TLS certificate via SMTP STARTTLS.
 ssl-toolbox verify-smtp --host smtp.example.com
 ssl-toolbox verify-smtp --host smtp.example.com --port 25
 ssl-toolbox verify-smtp --host smtp.example.com --out verify-smtp.txt
+ssl-toolbox verify-smtp --host smtp.example.com --fail-on at-risk
 ```
 
 | Flag | Required | Description |
@@ -476,6 +510,9 @@ ssl-toolbox verify-smtp --host smtp.example.com --out verify-smtp.txt
 | `--port`, `-p` | No | Port number (default: 587) |
 | `--no-verify` | No | Skip certificate validation |
 | `--out`, `-o` | No | Save the verification report to a file |
+| `--fail-on LEVEL` | No | Exit with status 3 when the endpoint risk is at or above `LEVEL` (`at-risk` or `interim`) |
+
+The report ends with the same Security Assessment box as `verify-https`; SMTP and SQL Server report the negotiated key exchange group only, with no per-group ML-KEM probes.
 
 Unlike `verify-https` and `verify-ldaps`, this command speaks the SMTP protocol: it connects on plaintext, sends EHLO, checks for STARTTLS support, and upgrades the connection before extracting TLS details.
 
@@ -740,6 +777,7 @@ The output shows:
 - Whether the hostname matches the certificate
 - Whether the certificate is expired
 - Whether the chain verifies against the system trust store
+- A verdict (`AT RISK`, `INTERIM` or `NOT AT RISK`) with the findings behind it; add `--fail-on at-risk` to make a script fail on an at-risk endpoint (exit 3)
 
 ### Workflow: Convert Certificate Formats
 
