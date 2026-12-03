@@ -21,7 +21,7 @@ Jared, 2026-12-03: "Write the plan and spec for ssl-toolkit so that it is able t
 
 ## Members
 - EPV-PLAN-001 — core assessment (Task 1; Tasks 2–3 moved, EPV-ADR-011) — coded (35ce471)
-- EPV-PLAN-002 — risk verdict, NSA tiering, audit, CLI and GUI — open
+- EPV-PLAN-002 — risk verdict, NSA tiering, audit, CLI and GUI — coded (c3753e3)
 
 ## Closure
 None.

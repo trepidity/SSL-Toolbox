@@ -32,6 +32,7 @@ Prefix `EPV`. TLS endpoint verification (HTTPS, LDAPS, SMTP, SQL Server): probes
 | [EPV-ADR-016](decisions/adr-016-verify-error-exit-code.md) | Deferred: verify-* exits 0 on a failed connection unless --fail-on is given | proposed | Open question for Jared |
 | [EPV-ADR-017](decisions/adr-017-cli-assessment-rendering.md) | CLI assessment rendering details | proposed | PQ box header, colours, labels |
 | [EPV-ADR-018](decisions/adr-018-auth-detail-curve.md) | Authentication detail names the EC curve | proposed | `EC P-256` not `EC 256` |
+| [EPV-ADR-019](decisions/adr-019-gui-assessment-layout.md) | GUI assessment layout and tones | proposed | Banner first; CLI wording verbatim |
 
 ## Specifications
 
