@@ -1,0 +1,24 @@
+---
+id: ARC-EFF-001
+type: effort
+domain: architecture
+status: building
+owner: Jared
+base: d320f12
+review: no
+members: [ARC-PLAN-001]
+---
+# Migrate legacy governing documents into records
+
+## Outcome
+Every governing statement of ssl-toolbox lives in a record under docs/domains/, and the legacy narratives are history.
+Jared, 2026-12-03: "Complete the document migration too for ssl-toolkit"
+
+## Done When
+1. ARCHITECTURE.md, CONTRIBUTING.md's rules and docs/superpowers/* are migrated per ARC-PLAN-001; docs/README.md has no Legacy row entries; check-records prints 0 failures; nothing governing was dropped (section → record map in docs/history/ARCHITECTURE.md).
+
+## Members
+- ARC-PLAN-001 — migration of ARCHITECTURE.md, CONTRIBUTING.md rules, docs/superpowers/*, USER_MANUAL.md move — open
+
+## Closure
+None.
