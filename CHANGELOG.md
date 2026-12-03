@@ -20,8 +20,35 @@ Certificate lines read `Public Key: EC P-384 384-bit` instead of `Public Key Bit
 
 New opt-in `--fail-on at-risk|interim` on `verify-https`, `verify-ldaps`,
 `verify-smtp` and `verify-sql-server` exits 3 when the verdict is at or above the
-threshold. Exit codes are otherwise unchanged; with `--fail-on`, a failed
-connection exits 1 rather than reporting no verdict.
+threshold. Findings and the verdict never change the exit status on their own.
+
+**Behaviour changes in the same release:**
+
+- Every `verify-*` command now exits 1 when the connection, STARTTLS/TDS upgrade
+  or TLS handshake fails, with or without `--fail-on`; it used to print the error
+  and exit 0. A script that relied on exit 0 for an unreachable endpoint now sees 1.
+- `--no-verify` now skips the certificate chain (trust) check only, as documented:
+  the hostname and expiry checks still run and an expired or wrong-name
+  certificate yields a `CERTIFICATE_INVALID` finding. The chain line reads
+  `not checked (--no-verify)` in the CLI and the desktop app; the flag reads
+  "Skip certificate chain (trust) validation". Callers that relied on no
+  `validation` result under `--no-verify` now receive one with `chain_valid` unset.
+- Key-exchange status is the group the server negotiated, not the best group it
+  accepts on a probe: a server that picks `x25519` while accepting
+  `X25519MLKEM768` is `Vulnerable` with a `CLASSICAL_KEY_EXCHANGE` finding that
+  names the accepted groups (an endpoint that prefers classical now reads AT RISK).
+- TLS 1.2 DHE key exchange is tiered by the server's DH size
+  (`TlsCheckResult.peer_temp_key_bits`, new, optional): 3072 bits and above is an
+  interim Warning, smaller or unknown stays Critical; the detail reads `DHE <bits>`.
+- Finding subjects name protocols `TLS 1.2` rather than OpenSSL's `TLSv1.2`;
+  an audit entry recorded before this change may show one changed-finding line.
+- A failed default handshake is retried once before the legacy fallback, so a
+  transient error no longer yields `LEGACY_ONLY_ENDPOINT`; a negotiated TLS 1.3
+  session proves TLS 1.3 support (no `NO_TLS13`, no redundant probe handshakes).
+- Reports saved with `--out` are plain text without ANSI colour codes; the
+  terminal output keeps its colours.
+- The workspace scan returns at most 200 files: the cap is now checked before
+  each file is added, so one large directory can no longer exceed it.
 
 The audit log now records the key exchange group, PQ-safe, the findings and the
 risk level, and the run-to-run comparison reports changes to them. Entries written

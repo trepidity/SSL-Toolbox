@@ -415,19 +415,19 @@ ssl-toolbox verify-https --host example.com --fail-on at-risk
 |---|---|---|
 | `--host`, `-H` | Yes | Hostname to connect to |
 | `--port`, `-p` | No | Port number (default: 443) |
-| `--no-verify` | No | Skip certificate validation (still shows cert details) |
+| `--no-verify` | No | Skip certificate chain (trust) validation. The hostname and expiry checks still run, and the certificate details are still shown |
 | `--full-scan` | No | Probe each protocol version against the locally testable cipher-suite set |
 | `--out`, `-o` | No | Save the verification report to a file |
 | `--export-certs DIR` | No | Save the returned certificate chain as one PEM file per certificate in `DIR` |
 | `--fail-on LEVEL` | No | Exit with status 3 when the endpoint risk is at or above `LEVEL` (`at-risk` or `interim`). Without it, findings never change the exit status. Also accepted by `verify-ldaps`, `verify-smtp` and `verify-sql-server` |
 
 **Output includes:**
-- Negotiated protocol version, cipher suite and key exchange group (`Key Exchange:`; `Unknown` when OpenSSL reports none, for example static RSA)
+- Negotiated protocol version, cipher suite and key exchange group (`Key Exchange:`; for a TLS 1.2 DHE suite the server's DH size, such as `DHE 2048`; `Unknown` when OpenSSL reports none on TLS 1.3)
 - TLS version support table (TLS 1.0, 1.1, 1.2, 1.3)
 - **Post-Quantum Key Exchange** box (HTTPS and LDAPS, whenever the server supports TLS 1.3, with or without `--full-scan`): one line per ML-KEM group the toolbox offered, `[+]` if the server accepted it and `[-]` if not
 - Optional full protocol/cipher-suite scan with `--full-scan` for HTTPS and LDAPS across the locally testable cipher set
 - Full certificate chain with SANs. Each certificate's key is shown as `Public Key: <algorithm> <bits>-bit`, with the curve for EC keys (for example `Public Key: EC P-384 384-bit`)
-- Certificate validation: hostname match, expiry check, chain verification
+- Certificate validation: hostname match, expiry check, chain verification (`not checked (--no-verify)` when the chain check is skipped)
 - **Security Assessment** box, last (see below)
 - Optional PEM export of the returned certificate chain, written in displayed chain order
 
@@ -454,9 +454,13 @@ ssl-toolbox verify-https --host example.com --fail-on at-risk
 
 `PQ-safe: YES` (green) needs a hybrid or pure post-quantum key exchange and a chain that is post-quantum end to end (ML-DSA or SLH-DSA). With no Critical or Warning findings the box also prints `No weak protocols, ciphers or keys found.` The finding lines are the reasons behind the verdict.
 
-`--no-verify` skips the certificate checks, so a failed check cannot appear as a finding; the verdict then reflects the crypto only.
+The key exchange status is that of the group the server actually negotiated with the toolbox's default client. A server that merely accepts a post-quantum group on a probe, yet selects a classical one, reads `Vulnerable` (the finding names the groups it accepts); the probe results are listed as `server also accepts ...`. Key exchange findings are tiered: `P-384`, `P-521`, `ffdhe3072` and larger finite-field groups, and TLS 1.2 DHE of 3072 bits or more, are Warnings (interim); X25519, P-256, `ffdhe2048`, DHE below 3072 bits or of unknown size, and static RSA are Critical.
 
-**Exit codes.** By default `verify-*` exits as it always has. With `--fail-on at-risk` the command exits 3 when the verdict is `AT RISK`; with `--fail-on interim` it exits 3 for `AT RISK` or `INTERIM`. The full report is printed first. If the connection fails, the command exits 1 instead of reporting a verdict.
+`--no-verify` skips the chain (trust) validation only. The hostname and expiry checks still run and are reported, so an expired or wrong-name certificate still appears as a `CERTIFICATE_INVALID` finding and counts toward the verdict; the chain line reads `not checked (--no-verify)` and cannot produce a finding.
+
+**Exit codes.** `verify-*` exits 1 when the connection, the STARTTLS or TDS upgrade, or the TLS handshake fails, with or without `--fail-on`; the error is printed and no verdict is shown. Findings and the verdict never change the exit status on their own. With `--fail-on at-risk` the command exits 3 when the verdict is `AT RISK`; with `--fail-on interim` it exits 3 for `AT RISK` or `INTERIM`. The full report is printed first.
+
+**Saved reports.** A report written with `--out` is plain text: it carries no ANSI colour codes, though the terminal output keeps its colours.
 
 Connection timeout is 10 seconds for both TCP and TLS handshake.
 
@@ -483,7 +487,7 @@ ssl-toolbox verify-ldaps --host ldap.example.com --fail-on interim
 |---|---|---|
 | `--host`, `-H` | Yes | LDAP server hostname |
 | `--port`, `-p` | No | Port number (default: 636) |
-| `--no-verify` | No | Skip certificate validation |
+| `--no-verify` | No | Skip certificate chain (trust) validation (hostname and expiry are still checked) |
 | `--full-scan` | No | Probe each protocol version against the locally testable cipher-suite set |
 | `--ldap-config-test` | No | Run a RootDSE base search over LDAPS |
 | `--ldap-port` | No | Override the LDAPS port for `--ldap-config-test` (defaults to `--port`, normally 636) |
@@ -508,7 +512,7 @@ ssl-toolbox verify-smtp --host smtp.example.com --fail-on at-risk
 |---|---|---|
 | `--host`, `-H` | Yes | SMTP server hostname |
 | `--port`, `-p` | No | Port number (default: 587) |
-| `--no-verify` | No | Skip certificate validation |
+| `--no-verify` | No | Skip certificate chain (trust) validation (hostname and expiry are still checked) |
 | `--out`, `-o` | No | Save the verification report to a file |
 | `--fail-on LEVEL` | No | Exit with status 3 when the endpoint risk is at or above `LEVEL` (`at-risk` or `interim`) |
 
@@ -767,7 +771,7 @@ ssl-toolbox verify-smtp --host mail.example.com
 # SQL Server (TDS encryption negotiation; default port 1433)
 ssl-toolbox verify-sql-server --host sql.example.com
 
-# Self-signed or internal CA (skip validation, still shows cert info)
+# Self-signed or internal CA (skip chain validation; hostname and expiry are still checked)
 ssl-toolbox verify-https --host internal.corp.local --no-verify
 ```
 
@@ -949,7 +953,7 @@ ssl-toolbox pfx --key server.key --cert leaf-only.crt --out server.pfx --chain i
 
 The server's certificate chain could not be verified against your system's trust store. Common causes:
 
-- Self-signed certificate -- use `--no-verify` to skip validation and still see cert details
+- Self-signed certificate -- use `--no-verify` to skip chain validation and still see cert details (hostname and expiry are still checked)
 - Missing intermediate certificates on the server
 - Internal/private CA not in the system trust store
 - Expired root or intermediate certificate
