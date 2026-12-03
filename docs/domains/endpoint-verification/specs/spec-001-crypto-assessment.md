@@ -38,7 +38,7 @@ New types in `ssl_toolbox_core::cert_types` (re-exported from the crate root). A
 | `FindingCategory` | output | enum `Protocol`, `Cipher`, `KeyExchange`, `Certificate` | sort order is declaration order |
 | `PqStatus` | output | enum `Vulnerable`, `Hybrid`, `PostQuantum`, `Unknown` | |
 | `SecurityFinding` | output | `{ code: String, severity, category, subject: String, message: String }` | `code` is one of the codes in *Classification*; `subject` names the protocol, suite, group or certificate |
-| `PqReadiness` | output | `{ key_exchange: PqStatus, key_exchange_detail: String, authentication: PqStatus, authentication_detail: String, pq_safe: bool }` | Default: Unknown, "", Unknown, "", false |
+| `PqReadiness` | output | `{ key_exchange: PqStatus, key_exchange_detail: String, authentication: PqStatus, authentication_detail: String, pq_safe: bool, negotiated_key_exchange: String }` | Default: Unknown, "", Unknown, "", false, ""; `negotiated_key_exchange` (`#[serde(default)]`) is the Negotiated Connection box text — EPV-ADR-031, proposed |
 | `CryptoAssessment` | output | `{ findings: Vec<SecurityFinding>, pq: PqReadiness }` | `Default`; findings sorted severity desc, then category, then insertion order |
 | `KeyExchangeGroupProbe` | output | `{ group: String, supported: bool }` | |
 | `CertDetails.public_key_algorithm` | output | `String`, `#[serde(default)]` | One of `RSA`, `RSA-PSS`, `EC`, `Ed25519`, `Ed448`, `DSA`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`, `SLH-DSA-<params>` (e.g. `SLH-DSA-SHA2-128s`), else OpenSSL's short name for the OID, else `Unknown`. ML-DSA OIDs 2.16.840.1.101.3.4.3.17–19; SLH-DSA 2.16.840.1.101.3.4.3.20–31 |
