@@ -6,7 +6,7 @@ All notable changes to ssl-toolbox are documented here.
 
 ## [Unreleased]
 
-### feat: endpoint risk verdict, post-quantum readiness and weak-crypto findings in verify output
+### feat: endpoint risk verdict, post-quantum readiness and weak-crypto findings in verify output (`d54b0b5`) — closes #1
 
 Implements EPV-REQ-001, EPV-REQ-002 and EPV-REQ-003 for the CLI. `verify-*` now
 ends with a **Security Assessment** box: a verdict (`AT RISK`, `INTERIM`,
@@ -62,6 +62,8 @@ threshold. Findings and the verdict never change the exit status on their own.
 The audit log now records the key exchange group, PQ-safe, the findings and the
 risk level, and the run-to-run comparison reports changes to them. Entries written
 before this release carry none of these and produce no assessment lines.
+
+Reference [#1](https://github.com/trepidity/SSL-Toolbox/issues/1) for full context.
 
 ### docs: governing documents migrated to project records
 
