@@ -14,7 +14,14 @@ import {
 } from "../components";
 import { clearSecrets, useSecret } from "../lib/secrets";
 import { useOp } from "../lib/useOp";
-import type { EndpointProtocol, TlsVersionProbeResult } from "../lib/types";
+import type {
+  CryptoAssessment,
+  EndpointProtocol,
+  FindingSeverity,
+  PqStatus,
+  RiskLevel,
+  TlsVersionProbeResult,
+} from "../lib/types";
 
 const DEFAULT_PORT: Record<EndpointProtocol, number> = {
   https: 443,
@@ -34,6 +41,68 @@ const PLACEHOLDER: Record<EndpointProtocol, string> = {
 function versionTone(probe: TlsVersionProbeResult): "on" | "off" | "legacy" {
   if (!probe.supported) return "off";
   return /1\.0|1\.1|SSL/i.test(probe.label) ? "legacy" : "on";
+}
+
+/** Banner tone and headline per verdict; the wording matches the CLI verdict line. */
+const VERDICT: Record<RiskLevel, { tone: "ok" | "warn" | "danger"; title: string }> = {
+  AtRisk: { tone: "danger", title: "AT RISK" },
+  Interim: { tone: "warn", title: "INTERIM — stopgap crypto, plan migration" },
+  NotAtRisk: { tone: "ok", title: "NOT AT RISK" },
+};
+
+const PQ_TONE: Record<PqStatus, "ok" | "warn" | "danger" | "neutral"> = {
+  PostQuantum: "ok",
+  Hybrid: "ok",
+  Vulnerable: "danger",
+  Unknown: "neutral",
+};
+
+const SEVERITY: Record<FindingSeverity, { tone: "warn" | "danger" | "neutral"; label: string }> = {
+  Critical: { tone: "danger", label: "Critical" },
+  Warning: { tone: "warn", label: "Warning" },
+  Info: { tone: "neutral", label: "Info" },
+};
+
+/** Finding wording comes from core and is rendered verbatim (EPV-ADR-009). */
+function SecurityAssessment({ assessment }: { assessment: CryptoAssessment }) {
+  const { pq, findings } = assessment;
+  return (
+    <Panel
+      title="Security assessment"
+      aside={<Badge tone={pq.pq_safe ? "ok" : "danger"}>{pq.pq_safe ? "PQ-safe" : "Not PQ-safe"}</Badge>}
+    >
+      <dl className="kv">
+        <dt>Key exchange</dt>
+        <dd>
+          <Badge tone={PQ_TONE[pq.key_exchange]}>{pq.key_exchange}</Badge> {pq.key_exchange_detail}
+        </dd>
+        <dt>Authentication</dt>
+        <dd>
+          <Badge tone={PQ_TONE[pq.authentication]}>{pq.authentication}</Badge>{" "}
+          {pq.authentication_detail}
+        </dd>
+        <dt>PQ-safe</dt>
+        <dd>
+          <Badge tone={pq.pq_safe ? "ok" : "danger"}>{pq.pq_safe ? "YES" : "NO"}</Badge>
+        </dd>
+      </dl>
+      {findings.length > 0 ? (
+        <ul className="list">
+          {findings.map((finding, index) => (
+            <li key={`${finding.code}-${finding.subject}-${index}`}>
+              <Badge tone={SEVERITY[finding.severity].tone}>{SEVERITY[finding.severity].label}</Badge>{" "}
+              <strong>{finding.subject}</strong>: {finding.message}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {findings.some((finding) => finding.severity !== "Info") ? null : (
+        <div className="small muted" style={{ marginTop: 9 }}>
+          No weak protocols, ciphers or keys found.
+        </div>
+      )}
+    </Panel>
+  );
 }
 
 export function VerifyView({ protocol }: { protocol: EndpointProtocol }) {
@@ -176,11 +245,26 @@ export function VerifyView({ protocol }: { protocol: EndpointProtocol }) {
 
         {found ? (
           <>
+            <Banner
+              tone={VERDICT[found.result.assessment.risk.level].tone}
+              title={VERDICT[found.result.assessment.risk.level].title}
+            >
+              {found.result.assessment.risk.reasons.length > 0 ? (
+                <ul className="list">
+                  {found.result.assessment.risk.reasons.map((reason) => (
+                    <li key={reason}>{reason}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </Banner>
+
             {found.result.validation ? (
               <Panel title="Validation">
                 <ValidationChecks validation={found.result.validation} />
               </Panel>
             ) : null}
+
+            <SecurityAssessment assessment={found.result.assessment} />
 
             {found.result.chain_sent_out_of_order ? (
               <Banner tone="warn" title="Server sent its chain out of order">
@@ -202,6 +286,8 @@ export function VerifyView({ protocol }: { protocol: EndpointProtocol }) {
                 <dd>{found.result.cipher.name}</dd>
                 <dt>Strength</dt>
                 <dd>{found.result.cipher.bits} bits</dd>
+                <dt>Key exchange</dt>
+                <dd>{found.result.key_exchange_group ?? "Unknown"}</dd>
               </dl>
             </Panel>
 
@@ -219,6 +305,21 @@ export function VerifyView({ protocol }: { protocol: EndpointProtocol }) {
                     Deprecated protocol versions are enabled on this server.
                   </div>
                 ) : null}
+              </Panel>
+            ) : null}
+
+            {found.result.pq_group_probes.length > 0 ? (
+              <Panel title="Post-Quantum Key Exchange">
+                <div className="small muted" style={{ marginBottom: 5 }}>
+                  PQ key exchange groups
+                </div>
+                <div className="pill-grid">
+                  {found.result.pq_group_probes.map((probe) => (
+                    <span key={probe.group} className={`pill ${probe.supported ? "on" : "off"}`}>
+                      {probe.group} {probe.supported ? "✓" : "✗"}
+                    </span>
+                  ))}
+                </div>
               </Panel>
             ) : null}
 

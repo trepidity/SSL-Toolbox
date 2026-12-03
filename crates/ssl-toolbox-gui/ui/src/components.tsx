@@ -432,6 +432,13 @@ export function ExpiryBadge({ notAfter }: { notAfter: string }) {
   return <Badge tone="ok">{days}d left</Badge>;
 }
 
+/** `<algorithm>[ <curve>] <bits>-bit`, the same wording as the CLI certificate lines. */
+export function publicKeyLabel(cert: CertDetails): string {
+  const algorithm = cert.public_key_algorithm || "Unknown";
+  const curve = cert.public_key_curve ? ` ${cert.public_key_curve}` : "";
+  return `${algorithm}${curve} ${cert.public_key_bits}-bit`;
+}
+
 export function CertCard({
   cert,
   role,
@@ -459,8 +466,8 @@ export function CertCard({
         <dd>{cert.serial_number}</dd>
         <dt>Signature</dt>
         <dd>{cert.signature_algorithm}</dd>
-        <dt>Key size</dt>
-        <dd>{cert.public_key_bits} bits</dd>
+        <dt>Public key</dt>
+        <dd>{publicKeyLabel(cert)}</dd>
         <dt>SHA-256</dt>
         <dd>{cert.sha256_fingerprint}</dd>
         {cert.sans.length > 0 ? (

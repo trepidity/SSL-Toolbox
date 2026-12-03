@@ -800,7 +800,15 @@ fn authentication_status(chain: &[CertDetails]) -> (PqStatus, String) {
     } else {
         leaf.public_key_algorithm.as_str()
     };
-    let mut detail = if leaf.public_key_bits > 0 {
+    let curve = if algorithm == "EC" {
+        leaf.public_key_curve.as_deref()
+    } else {
+        None
+    };
+    // EPV-ADR-018: an EC key is named by its curve, not its bit size.
+    let mut detail = if let Some(curve) = curve {
+        format!("{algorithm} {curve}")
+    } else if leaf.public_key_bits > 0 {
         format!("{algorithm} {}", leaf.public_key_bits)
     } else {
         algorithm.to_string()
@@ -1601,7 +1609,7 @@ mod tests {
         assert_eq!(assessment.pq.authentication, PqStatus::Vulnerable);
         assert_eq!(
             assessment.pq.authentication_detail,
-            "EC 256; chain signed with ecdsa-with-SHA256, sha256WithRSAEncryption"
+            "EC P-256; chain signed with ecdsa-with-SHA256, sha256WithRSAEncryption"
         );
         assert!(!assessment.pq.pq_safe);
         // EPV-ADR-002: the P-256 leaf stays Critical; RSA-2048/4096 CAs are interim.
@@ -1629,6 +1637,14 @@ mod tests {
                 ("PQ_KEY_EXCHANGE", Info, KeyExchange, HYBRID_GROUP),
             ]
         );
+    }
+
+    /// EPV-ADR-018: an EC key without a known curve falls back to its bit size.
+    #[test]
+    fn ec_authentication_detail_falls_back_to_bits_without_a_curve() {
+        let mut result = modern_result();
+        result.cert_chain = vec![cert("leaf", "leaf", "ecdsa-with-SHA256", "EC", 256)];
+        assert_eq!(assess(&result).pq.authentication_detail, "EC 256");
     }
 
     #[test]

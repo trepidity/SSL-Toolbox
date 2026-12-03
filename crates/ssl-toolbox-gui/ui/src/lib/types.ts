@@ -20,6 +20,10 @@ export interface CertDetails {
   issuer: string;
   signature_algorithm: string;
   public_key_bits: number;
+  /** Subject public key algorithm; empty for data that predates the field. */
+  public_key_algorithm: string;
+  /** EC curve (`P-256`, `P-384`, `P-521`, else OpenSSL's short name); null for non-EC keys. */
+  public_key_curve: string | null;
   serial_number: string;
   sha1_fingerprint: string;
   sha256_fingerprint: string;
@@ -66,6 +70,51 @@ export interface TlsCipherScanResult {
   supported_ciphers: CipherInfo[];
 }
 
+export type FindingSeverity = "Info" | "Warning" | "Critical";
+
+export type FindingCategory = "Protocol" | "Cipher" | "KeyExchange" | "Certificate";
+
+export type PqStatus = "Vulnerable" | "Hybrid" | "PostQuantum" | "Unknown";
+
+export type RiskLevel = "NotAtRisk" | "Interim" | "AtRisk";
+
+export interface SecurityFinding {
+  code: string;
+  severity: FindingSeverity;
+  category: FindingCategory;
+  /** The protocol, suite, group or certificate the finding is about. */
+  subject: string;
+  message: string;
+}
+
+export interface PqReadiness {
+  key_exchange: PqStatus;
+  key_exchange_detail: string;
+  authentication: PqStatus;
+  authentication_detail: string;
+  pq_safe: boolean;
+}
+
+export interface EndpointRisk {
+  level: RiskLevel;
+  /** True only for `AtRisk`. */
+  at_risk: boolean;
+  /** `"<CODE> <subject>"` for each finding of the deciding severity, in finding order. */
+  reasons: string[];
+}
+
+export interface CryptoAssessment {
+  /** Sorted by severity (descending), then category, then insertion order. */
+  findings: SecurityFinding[];
+  pq: PqReadiness;
+  risk: EndpointRisk;
+}
+
+export interface KeyExchangeGroupProbe {
+  group: string;
+  supported: boolean;
+}
+
 export interface TlsCheckResult {
   host: string;
   port: number;
@@ -76,6 +125,11 @@ export interface TlsCheckResult {
   cipher_scan: TlsCipherScanResult[];
   validation: CertValidation | null;
   chain_sent_out_of_order: boolean;
+  /** `SSL_get0_group_name` of the default handshake; null when OpenSSL reports none. */
+  key_exchange_group: string | null;
+  /** Per-group ML-KEM probes; empty unless the server supports TLS 1.3 (HTTPS/LDAPS). */
+  pq_group_probes: KeyExchangeGroupProbe[];
+  assessment: CryptoAssessment;
 }
 
 export interface LdapAttribute {
@@ -95,6 +149,45 @@ export interface ValidationComparison {
   changes: string[];
 }
 
+export interface ProtocolCipherSupport {
+  protocol: string;
+  supported_cipher_count: number;
+  tested_cipher_count: number;
+}
+
+export interface ValidationSnapshotSummary {
+  hostname_match: boolean | null;
+  hostname_message: string | null;
+  expiry_check: boolean | null;
+  expiry_message: string | null;
+  chain_valid: boolean | null;
+  chain_message: string | null;
+}
+
+export interface ValidationSnapshot {
+  negotiated_protocol: string;
+  negotiated_cipher: string;
+  negotiated_cipher_bits: number;
+  cert_chain_len: number;
+  leaf_common_name: string | null;
+  leaf_issuer: string | null;
+  leaf_serial_number: string | null;
+  leaf_not_before: string | null;
+  leaf_not_after: string | null;
+  leaf_sha256_fingerprint: string | null;
+  leaf_sans: string[];
+  supported_tls_versions: string[];
+  cipher_support_by_protocol: ProtocolCipherSupport[];
+  validation: ValidationSnapshotSummary | null;
+  /** False for entries written before the assessment fields existed. */
+  assessment_recorded: boolean;
+  key_exchange_group: string | null;
+  pq_safe: boolean;
+  /** `"<CODE> <subject>"`, sorted. */
+  finding_codes: string[];
+  risk_level: RiskLevel | null;
+}
+
 export interface ValidationAuditEntry {
   timestamp_secs: number;
   timestamp_utc: string;
@@ -104,6 +197,7 @@ export interface ValidationAuditEntry {
   certificate_validation_requested: boolean;
   full_scan: boolean;
   status: "Success" | "Failure";
+  result: ValidationSnapshot | null;
   error: string | null;
   comparison: ValidationComparison;
 }
