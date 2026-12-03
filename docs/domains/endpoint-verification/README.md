@@ -29,6 +29,9 @@ Prefix `EPV`. TLS endpoint verification (HTTPS, LDAPS, SMTP, SQL Server): probes
 | [EPV-ADR-013](decisions/adr-013-sub-2048-rsa-critical-tier.md) | RSA keys below 2048 bits carry both WEAK_RSA_KEY and RSA_EC_CERTIFICATE_KEY | proposed | Complete RSA/EC inventory |
 | [EPV-ADR-014](decisions/adr-014-cnsa-note-scope.md) | The CNSA 2.0 note on PQ_KEY_EXCHANGE covers probe-accepted groups | proposed | Shows CNSA-capable servers |
 | [EPV-ADR-015](decisions/adr-015-interim-group-aliases.md) | Interim group matching is case-insensitive and accepts P-384/P-521 aliases | proposed | Robust naming |
+| [EPV-ADR-016](decisions/adr-016-verify-error-exit-code.md) | Deferred: verify-* exits 0 on a failed connection unless --fail-on is given | proposed | Open question for Jared |
+| [EPV-ADR-017](decisions/adr-017-cli-assessment-rendering.md) | CLI assessment rendering details | proposed | PQ box header, colours, labels |
+| [EPV-ADR-018](decisions/adr-018-auth-detail-curve.md) | Authentication detail names the EC curve | proposed | `EC P-256` not `EC 256` |
 
 ## Specifications
 

@@ -64,7 +64,7 @@ None.
 | Condition | Observable response | Recovery or retry |
 | --- | --- | --- |
 | Old JSON / audit entry without `risk` | Default `NotAtRisk`/None; no comparison line | Next run |
-| `--fail-on` with a failed connection | Existing error path and exit 1 (no verdict) | None |
+| `--fail-on` with a failed connection | Error printed, exit 1 (no verdict). Without `--fail-on` the pre-existing exit 0 remains — EPV-ADR-016, proposed (deferred) | None |
 | `--no-verify` | No `CERTIFICATE_INVALID` findings; verdict from crypto only | None |
 
 ## Verification Obligations
