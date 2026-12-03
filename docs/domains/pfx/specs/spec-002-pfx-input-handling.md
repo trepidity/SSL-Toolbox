@@ -42,7 +42,7 @@ None.
 1. V-1 — Verify at the ops-executor seam: a bundle with the leaf last builds a correct PFX and ignores `--chain`; an encrypted key without a password returns the quoted error; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §5.2 at commit 067d558.
+Source: ARCHITECTURE.md §5.2 at commit 6ac9c30.
 
 ## Open Questions
 None.

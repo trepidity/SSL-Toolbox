@@ -38,7 +38,7 @@ Exact matches always beat substring matches; ties break on title alphabetically.
 1. V-1 — Verify with the workflow unit tests that each rank tier orders as above and ties break alphabetically by title; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §10.1 at commit 067d558.
+Source: ARCHITECTURE.md §10.1 at commit 6ac9c30.
 
 ## Open Questions
 None.

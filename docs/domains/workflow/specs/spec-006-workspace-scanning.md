@@ -55,7 +55,7 @@ None.
 1. V-1 — Verify with the workflow unit tests the extension table, the 200-file cap and the depth limit; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §10.5 at commit 067d558. The compound-PEM and symlink rules are from the execution board (IWH-04/05), checked against `crates/ssl-toolbox-ops/src/workflow.rs` (WFL-ADR-005).
+Source: ARCHITECTURE.md §10.5 at commit 6ac9c30. The compound-PEM and symlink rules are from the execution board (IWH-04/05), checked against `crates/ssl-toolbox-ops/src/workflow.rs` (WFL-ADR-005).
 
 ## Open Questions
 None.

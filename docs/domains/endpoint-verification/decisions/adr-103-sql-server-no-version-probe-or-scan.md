@@ -40,7 +40,7 @@ Accepted because: each probe needs a fresh TCP connection and TDS encryption neg
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §13 (SQL Server has no version probing or cipher scan), §6.5 at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §13 (SQL Server has no version probing or cipher scan), §6.5 at commit 6ac9c30. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None.

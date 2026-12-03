@@ -55,7 +55,7 @@ None.
 1. V-1 — Verify by reading `crates/ssl-toolbox-core/Cargo.toml`; expected result: only the dependencies listed, no `reqwest`/`tokio`/CA crates; and that `lib.rs` declares exactly the modules in the table.
 
 ## Evidence
-Source: ARCHITECTURE.md §2.2 at commit 067d558; reconciled to `crates/ssl-toolbox-core/src/lib.rs` and `Cargo.toml` (ARC-ADR-017).
+Source: ARCHITECTURE.md §2.2 at commit 6ac9c30; reconciled to `crates/ssl-toolbox-core/src/lib.rs` and `Cargo.toml` (ARC-ADR-017).
 
 ## Open Questions
 None.

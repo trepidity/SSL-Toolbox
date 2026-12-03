@@ -50,7 +50,7 @@ A violating dependency fails the build or review; no runtime error behavior is d
 2. V-2 — Verify that core compiles with `ssl-toolbox-ca` absent from its dependency graph (`cargo tree -p ssl-toolbox-core`); expected result: no CA crate.
 
 ## Evidence
-Source: ARCHITECTURE.md §2.5, §12 principle 9 at commit 067d558.
+Source: ARCHITECTURE.md §2.5, §12 principle 9 at commit 6ac9c30.
 
 ## Open Questions
 The legacy sentence "Front-end crates must never call `ssl-toolbox-core` directly for anything that has an `OpRequest` variant" is at odds with the CLI listing `ssl-toolbox-core` as a dependency (ARC-SPEC-002); kept as written.

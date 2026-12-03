@@ -60,7 +60,7 @@ None.
 1. V-1 — Verify that a project `./.ssl-toolbox/config.json` overrides a user value and that an env var overrides both, at the ops-executor seam (ARC-SPEC-009); expected result: the highest layer wins, only non-empty fields overlay.
 
 ## Evidence
-Source: ARCHITECTURE.md §3 (table, intro), §12 principle 7 at commit 067d558; reconciled to `crates/ssl-toolbox-ops/src/settings.rs` and `crates/ssl-toolbox-ca-sectigo/src/lib.rs` (CSR-ADR-008, CSR-ADR-009, CSR-ADR-010).
+Source: ARCHITECTURE.md §3 (table, intro), §12 principle 7 at commit 6ac9c30; reconciled to `crates/ssl-toolbox-ops/src/settings.rs` and `crates/ssl-toolbox-ca-sectigo/src/lib.rs` (CSR-ADR-008, CSR-ADR-009, CSR-ADR-010).
 
 ## Open Questions
 None.

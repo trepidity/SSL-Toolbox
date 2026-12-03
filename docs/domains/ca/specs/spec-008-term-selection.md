@@ -41,7 +41,7 @@ None.
 1. V-1 — Verify against fixtures that an explicit `term_days` is sent unchanged and `None` selects the maximum; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §9.5 at commit 067d558.
+Source: ARCHITECTURE.md §9.5 at commit 6ac9c30.
 
 ## Open Questions
 None.

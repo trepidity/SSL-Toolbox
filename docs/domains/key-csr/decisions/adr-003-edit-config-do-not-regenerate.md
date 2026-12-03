@@ -40,7 +40,7 @@ The file text is the source of truth. `LoadConfig` returns the file byte-for-byt
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §4.5 (The file text is the source of truth) at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §4.5 (The file text is the source of truth) at commit 6ac9c30. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None.

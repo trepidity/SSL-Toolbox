@@ -40,7 +40,7 @@ None.
 1. V-1 — Verify at the ops-executor seam that a chain-only PFX is rejected and a key-bearing PFX is rebuilt with the legacy profile; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §5.3 at commit 067d558.
+Source: ARCHITECTURE.md §5.3 at commit 6ac9c30.
 
 ## Open Questions
 None.

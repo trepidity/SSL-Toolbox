@@ -40,7 +40,7 @@ The RSA/EC inventory must be complete per EPV-ADR-002.
 None.
 
 ## Evidence
-Made by Claude (Opus) on Jared's behalf on 2026-12-03 while executing EPV-PLAN-002 Task 1 (implementer call, adf2e31); not reviewed by the owner. Conflicts: none found; read EPV-ADR-002, EPV-SPEC-002.
+Made by Claude (Opus) on Jared's behalf on 2026-12-03 while executing EPV-PLAN-002 Task 1 (implementer call, e641cdd); not reviewed by the owner. Conflicts: none found; read EPV-ADR-002, EPV-SPEC-002.
 
 ## Open Questions
 None.

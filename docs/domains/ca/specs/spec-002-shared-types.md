@@ -66,7 +66,7 @@ None.
 1. V-1 — Verify by reading `crates/ssl-toolbox-ca/src/lib.rs`; expected result: the shapes above and exactly seven `CollectFormat` variants.
 
 ## Evidence
-Source: ARCHITECTURE.md §8.2 at commit 067d558; reconciled to `crates/ssl-toolbox-ca/src/lib.rs` (CA-ADR-006, CA-ADR-007).
+Source: ARCHITECTURE.md §8.2 at commit 6ac9c30; reconciled to `crates/ssl-toolbox-ca/src/lib.rs` (CA-ADR-006, CA-ADR-007).
 
 ## Open Questions
 None.

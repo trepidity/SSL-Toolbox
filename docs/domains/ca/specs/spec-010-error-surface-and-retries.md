@@ -39,7 +39,7 @@ None.
 1. V-1 — Verify against fixtures that a non-2xx response yields an error with status and body; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §9.7 at commit 067d558.
+Source: ARCHITECTURE.md §9.7 at commit 6ac9c30.
 
 ## Open Questions
 None.

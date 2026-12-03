@@ -34,7 +34,7 @@ superseded_by: []
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §10.6, §12 principle 6, §2.1a last paragraph at commit 067d558; the count of differences is settled by ARC-ADR-018.
+Source: ARCHITECTURE.md §10.6, §12 principle 6, §2.1a last paragraph at commit 6ac9c30; the count of differences is settled by ARC-ADR-018.
 
 ## Open Questions
 None.

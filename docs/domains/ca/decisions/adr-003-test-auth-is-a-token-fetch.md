@@ -40,7 +40,7 @@ Listing profiles also requires a valid organisation ID, so a wrong org ID would 
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §9.1 (last paragraph) at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §9.1 (last paragraph) at commit 6ac9c30. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None.

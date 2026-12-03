@@ -45,7 +45,7 @@ Invalid SAN inputs are rejected before writing (CSR-SPEC-008).
 2. V-2 — Verify that `generate_conf_from_inputs` always writes the CN as `DNS.1`; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §4.4 at commit 067d558.
+Source: ARCHITECTURE.md §4.4 at commit 6ac9c30.
 
 ## Open Questions
 None.

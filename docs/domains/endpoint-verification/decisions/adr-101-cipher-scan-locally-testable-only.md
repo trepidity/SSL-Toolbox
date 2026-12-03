@@ -40,7 +40,7 @@ Accepted because: the alternative is running a second scanner (nmap, testssl.sh)
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §13 (Cipher scan is "locally testable" only) at commit 067d558. Overlap: EPV-ADR-006 records the specific suites the vendored OpenSSL cannot probe; this record is the general decision. Conflicts: none found.
+Source: ARCHITECTURE.md §13 (Cipher scan is "locally testable" only) at commit 6ac9c30. Overlap: EPV-ADR-006 records the specific suites the vendored OpenSSL cannot probe; this record is the general decision. Conflicts: none found.
 
 ## Open Questions
 None.

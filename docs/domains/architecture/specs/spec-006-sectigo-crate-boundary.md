@@ -37,7 +37,7 @@ None.
 1. V-1 — Verify by building with `--no-default-features`; expected result: the crate is not built and `reqwest` is not compiled.
 
 ## Evidence
-Source: ARCHITECTURE.md §2.4 at commit 067d558.
+Source: ARCHITECTURE.md §2.4 at commit 6ac9c30.
 
 ## Open Questions
 The legacy text says the feature is "enabled on the CLI crate" here and "on either front-end" in §2.6; ARC-SPEC-008 keeps the §2.6 wording.

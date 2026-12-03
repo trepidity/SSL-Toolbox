@@ -49,7 +49,7 @@ None.
 1. V-1 — Verify against a real endpoint (ARC-ADR-010) that the counts equal the locally testable subset and that a protocol the server rejects reports an empty `supported_ciphers`; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §6.3 at commit 067d558. Overlaps with EPV-SPEC-001 / EPV-SPEC-002 are cited, not restated.
+Source: ARCHITECTURE.md §6.3 at commit 6ac9c30. Overlaps with EPV-SPEC-001 / EPV-SPEC-002 are cited, not restated.
 
 ## Open Questions
 None. Candidate counts reconciled with the code on 2026-12-03 after EPV-PLAN-001 Task 1 added the weak suites; which of them are locally testable is EPV-ADR-006.

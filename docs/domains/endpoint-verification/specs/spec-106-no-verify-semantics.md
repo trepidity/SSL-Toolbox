@@ -42,7 +42,7 @@ None.
 1. V-1 — Verify against a real endpoint (ARC-ADR-010) that with `--no-verify` the cipher, version probing and chain are reported, `chain_valid` is `None`, hostname and expiry are reported, and an expired certificate (e.g. expired.badssl.com) yields `CERTIFICATE_INVALID` for `expiry` but not `chain`; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §6.6 at commit 067d558; reconciled to `crates/ssl-toolbox-core/src/tls.rs` (lines 358-362) and `assessment.rs` (EPV-ADR-020).
+Source: ARCHITECTURE.md §6.6 at commit 6ac9c30; reconciled to `crates/ssl-toolbox-core/src/tls.rs` (lines 358-362) and `assessment.rs` (EPV-ADR-020).
 
 ## Open Questions
 Whether `--no-verify` should keep skipping all three checks or only chain validation is not settled; see EPV-ADR-020. EPV-REQ-101 FR-3 and AC-1 still say "chain validation only" and are outside this reconciliation's scope.

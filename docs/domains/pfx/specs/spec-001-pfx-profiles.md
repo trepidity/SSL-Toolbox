@@ -42,7 +42,7 @@ None.
 1. V-1 — Verify at the on-disk-artifact seam with the system `openssl pkcs12 -info` that the modern profile uses AES-256/SHA-256 MAC and the legacy profile uses 3DES-SHA1; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §5.1 at commit 067d558.
+Source: ARCHITECTURE.md §5.1 at commit 6ac9c30.
 
 ## Open Questions
 None.

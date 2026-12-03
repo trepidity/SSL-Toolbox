@@ -36,7 +36,7 @@ superseded_by: []
 None.
 
 ## Evidence
-Source: CONTRIBUTING.md (Pull Requests) at commit 067d558; hive design docs/history/superpowers/specs/2026-04-17-hive-methodology-adoption-design.md (moved there by ARC-PLAN-001; approved 2026-04-17). The AGENTS.md standing constraint cites this record.
+Source: CONTRIBUTING.md (Pull Requests) at commit 6ac9c30; hive design docs/history/superpowers/specs/2026-04-17-hive-methodology-adoption-design.md (moved there by ARC-PLAN-001; approved 2026-04-17). The AGENTS.md standing constraint cites this record.
 
 ## Open Questions
 None.

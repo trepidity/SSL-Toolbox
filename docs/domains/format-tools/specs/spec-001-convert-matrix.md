@@ -42,7 +42,7 @@ None.
 1. V-1 — Verify at the CLI seam that each directly supported cell converts and round-trips an X.509 certificate; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §7.1 at commit 067d558.
+Source: ARCHITECTURE.md §7.1 at commit 6ac9c30.
 
 ## Open Questions
 None.

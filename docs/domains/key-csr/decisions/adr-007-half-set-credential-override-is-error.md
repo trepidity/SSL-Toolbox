@@ -40,7 +40,7 @@ A half-configured override would otherwise authenticate as a different account t
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §3.1 (.env) at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §3.1 (.env) at commit 6ac9c30. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None.

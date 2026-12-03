@@ -41,7 +41,7 @@ It records what the repository already did: AGENTS.md declared "Mode: hybrid (au
 None.
 
 ## Evidence
-AGENTS.md (Verification line) at commit 067d558 citing CONTRIBUTING.md (Test-Driven Development, Rules 2-3). Made by Claude on Jared's behalf on 2026-12-03 while executing ARC-PLAN-001; not reviewed by the owner. Conflicts: none found; read CONTRIBUTING.md, the hive design and the ARC indexes.
+AGENTS.md (Verification line) at commit 6ac9c30 citing CONTRIBUTING.md (Test-Driven Development, Rules 2-3). Made by Claude on Jared's behalf on 2026-12-03 while executing ARC-PLAN-001; not reviewed by the owner. Conflicts: none found; read CONTRIBUTING.md, the hive design and the ARC indexes.
 
 ## Open Questions
 None.

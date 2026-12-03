@@ -45,7 +45,7 @@ None.
 1. V-1 — Verify by reading `crates/ssl-toolbox-ca/Cargo.toml`; expected result: only `anyhow` and `serde`.
 
 ## Evidence
-Source: ARCHITECTURE.md §2.3 at commit 067d558.
+Source: ARCHITECTURE.md §2.3 at commit 6ac9c30.
 
 ## Open Questions
 The `CollectFormat` listed here (`PemCert`, `PemChain`, `Pkcs7`) is superseded in ARCHITECTURE.md §9.4 by seven variants (CA-SPEC-007); the two sections disagree in the legacy text and both are kept.

@@ -40,7 +40,7 @@ Recorded as a removal note in the legacy section 10 header; navigation moved to 
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §10 (Removed in 2.1 note), §2.1 at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §10 (Removed in 2.1 note), §2.1 at commit 6ac9c30. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None.

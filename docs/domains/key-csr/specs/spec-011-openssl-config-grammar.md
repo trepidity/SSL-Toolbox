@@ -65,7 +65,7 @@ Warnings are advisory and never block a save: an unmodelled section is present; 
 2. V-2 — Verify that an unparseable config returns a summary with warnings and does not error; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §4.5 (Configuration file grammar and the summarize_conf contract) at commit 067d558.
+Source: ARCHITECTURE.md §4.5 (Configuration file grammar and the summarize_conf contract) at commit 6ac9c30.
 
 ## Open Questions
 None.

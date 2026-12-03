@@ -44,7 +44,7 @@ Any key outside the `DNS`/`IP`/`email`/`URI` prefixes is silently ignored. Subje
 2. V-2 — Verify that a `.cnf` with an unresolvable subject OID still yields a CSR; expected result: the entry is skipped.
 
 ## Evidence
-Source: ARCHITECTURE.md §4.2 at commit 067d558.
+Source: ARCHITECTURE.md §4.2 at commit 6ac9c30.
 
 ## Open Questions
 None.

@@ -36,7 +36,7 @@ None.
 1. V-1 — Verify at the persisted-state seam that selecting a profile scopes the recent artifacts offered; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §10.3 at commit 067d558.
+Source: ARCHITECTURE.md §10.3 at commit 6ac9c30.
 
 ## Open Questions
 None.

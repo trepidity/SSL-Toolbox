@@ -50,7 +50,7 @@ None.
 1. V-1 — Verify the member list, shared `version`/`edition = "2024"` and `[workspace.dependencies]` by reading `Cargo.toml`; expected result: six members, one version, one edition.
 
 ## Evidence
-Source: ARCHITECTURE.md §1, §2 intro at commit 067d558.
+Source: ARCHITECTURE.md §1, §2 intro at commit 6ac9c30.
 
 ## Open Questions
 None.

@@ -32,7 +32,7 @@ superseded_by: []
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §12 principle 10, §9.8 (token reuse and timeouts), §6.1 at commit 067d558.
+Source: ARCHITECTURE.md §12 principle 10, §9.8 (token reuse and timeouts), §6.1 at commit 6ac9c30.
 
 ## Open Questions
 Principle 10 states 10 s for TCP/TLS; §9.8 states 30 s for CA requests "satisfying §12.10". Both values are kept; the legacy text does not reconcile them.

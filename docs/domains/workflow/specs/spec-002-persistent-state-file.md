@@ -50,7 +50,7 @@ Written with mode `0o600`; the enclosing directory is set to `0o700`. Unix-only 
 1. V-1 — Verify at the persisted-state seam that `state.json` is mode `0o600` in a `0o700` directory on Unix and that old state files without newer fields still load; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §10.2, §3.1 (state.json) at commit 067d558.
+Source: ARCHITECTURE.md §10.2, §3.1 (state.json) at commit 6ac9c30.
 
 ## Open Questions
 None.

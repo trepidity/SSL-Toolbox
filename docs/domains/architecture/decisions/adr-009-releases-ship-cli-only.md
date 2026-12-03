@@ -40,7 +40,7 @@ Accepted because: shipping the desktop app means macOS signing and notarisation 
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §13 (Releases ship the CLI only) at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §13 (Releases ship the CLI only) at commit 6ac9c30. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None. Superseded by ARC-ADR-016: commit be40d86 and `.github/workflows/release.yml` publish Windows desktop installers.

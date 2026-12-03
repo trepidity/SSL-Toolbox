@@ -45,7 +45,7 @@ Setting only one of `SCM_CLIENT_ID` / `SCM_CLIENT_SECRET` is an error rather tha
 2. V-2 — Verify that a half-set `SCM_*` override returns an error; expected result: error, no fallthrough to the vault.
 
 ## Evidence
-Source: ARCHITECTURE.md §3.1 (config.json, sectigo.json, .env) at commit 067d558.
+Source: ARCHITECTURE.md §3.1 (config.json, sectigo.json, .env) at commit 6ac9c30.
 
 ## Open Questions
 None.

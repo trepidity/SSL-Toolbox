@@ -47,7 +47,7 @@ None.
 1. V-1 — Verify each new entry against the format above; expected result: type, short description, commit SHA, issue number and one or two sentences.
 
 ## Evidence
-Source: CONTRIBUTING.md (CHANGELOG Format) at commit 067d558; hive design section 3 (docs/history/superpowers/specs/2026-04-17-hive-methodology-adoption-design.md).
+Source: CONTRIBUTING.md (CHANGELOG Format) at commit 6ac9c30; hive design section 3 (docs/history/superpowers/specs/2026-04-17-hive-methodology-adoption-design.md).
 
 ## Open Questions
 None.

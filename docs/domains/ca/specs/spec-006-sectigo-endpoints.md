@@ -43,7 +43,7 @@ Attach-description failure is warned, not fatal; other errors per CA-SPEC-010.
 1. V-1 — Verify request shapes against the committed fixtures `crates/ssl-toolbox-ca-sectigo/tests/fixtures/`; expected result: parsing matches (CA-SPEC-011 notes the live-tenant exercise).
 
 ## Evidence
-Source: ARCHITECTURE.md §9.3 at commit 067d558.
+Source: ARCHITECTURE.md §9.3 at commit 6ac9c30.
 
 ## Open Questions
 None.

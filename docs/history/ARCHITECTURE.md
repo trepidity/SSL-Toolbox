@@ -2,7 +2,7 @@
 
 ## Section to record map
 
-Every `##`, `###` and `####` heading of this document, mapped to the record(s) that now govern it (source commit 067d558). Record IDs resolve through `docs/domains/README.md`. Relative links in the text below the map were repointed to this folder; the text is otherwise unchanged.
+Every `##`, `###` and `####` heading of this document, mapped to the record(s) that now govern it (source commit 6ac9c30). Record IDs resolve through `docs/domains/README.md`. Relative links in the text below the map were repointed to this folder; the text is otherwise unchanged.
 
 | ARCHITECTURE.md heading | Record(s) |
 | --- | --- |

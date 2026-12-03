@@ -43,7 +43,7 @@ None.
 1. V-1 — Verify default ports and timeouts by manual verification against real endpoints (no transport seam, ARC-ADR-010); expected result: the table values.
 
 ## Evidence
-Source: ARCHITECTURE.md §6 (header), §6.1 at commit 067d558.
+Source: ARCHITECTURE.md §6 (header), §6.1 at commit 6ac9c30.
 
 ## Open Questions
 None.

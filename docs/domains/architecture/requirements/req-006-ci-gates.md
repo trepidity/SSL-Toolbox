@@ -34,7 +34,7 @@ superseded_by: []
 None.
 
 ## Evidence
-Source: CONTRIBUTING.md (Test-Driven Development, Rules 2; Pull Requests, Feature-flag rule) at commit 067d558; hive design docs/history/superpowers/specs/2026-04-17-hive-methodology-adoption-design.md (moved there by ARC-PLAN-001; approved 2026-04-17). Also Source: ARCHITECTURE.md §2.6 last line at commit 067d558.
+Source: CONTRIBUTING.md (Test-Driven Development, Rules 2; Pull Requests, Feature-flag rule) at commit 6ac9c30; hive design docs/history/superpowers/specs/2026-04-17-hive-methodology-adoption-design.md (moved there by ARC-PLAN-001; approved 2026-04-17). Also Source: ARCHITECTURE.md §2.6 last line at commit 6ac9c30.
 
 ## Open Questions
 None.

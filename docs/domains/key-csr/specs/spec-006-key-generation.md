@@ -43,7 +43,7 @@ No option for < 2048-bit exists (ARC-REQ-009).
 1. V-1 — Verify at the on-disk-artifact seam with the system `openssl` that the key is RSA 2048, PKCS#8, AES-256-CBC encrypted; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §4.1 at commit 067d558.
+Source: ARCHITECTURE.md §4.1 at commit 6ac9c30.
 
 ## Open Questions
 None.

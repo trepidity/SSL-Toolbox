@@ -40,7 +40,7 @@ The plan's domain list governs; one contract stays in one file.
 None.
 
 ## Evidence
-Made by Claude (Sonnet implementer, recorded by the Opus controller) on Jared's behalf on 2026-12-03 while executing ARC-PLAN-001 (commits d8432a6..cf10547); not reviewed by the owner. Conflicts: none found; read the architecture decision index and ARC-PLAN-001.
+Made by Claude (Sonnet implementer, recorded by the Opus controller) on Jared's behalf on 2026-12-03 while executing ARC-PLAN-001 (commits 24dcc13..2a30860); not reviewed by the owner. Conflicts: none found; read the architecture decision index and ARC-PLAN-001.
 
 ## Open Questions
 None.

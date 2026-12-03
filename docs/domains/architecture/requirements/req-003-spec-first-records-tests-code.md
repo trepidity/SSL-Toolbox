@@ -36,7 +36,7 @@ superseded_by: []
 None.
 
 ## Evidence
-Source: CONTRIBUTING.md (Test-Driven Development, Rules 4, Pull Requests) at commit 067d558; hive design docs/history/superpowers/specs/2026-04-17-hive-methodology-adoption-design.md (moved there by ARC-PLAN-001; approved 2026-04-17). Also Source: ARCHITECTURE.md §12 principle 8, §13 intro at commit 067d558. Also the hive design Methodology Contract.
+Source: CONTRIBUTING.md (Test-Driven Development, Rules 4, Pull Requests) at commit 6ac9c30; hive design docs/history/superpowers/specs/2026-04-17-hive-methodology-adoption-design.md (moved there by ARC-PLAN-001; approved 2026-04-17). Also Source: ARCHITECTURE.md §12 principle 8, §13 intro at commit 6ac9c30. Also the hive design Methodology Contract.
 
 ## Open Questions
 The legacy text names ARCHITECTURE.md as the single spec; ARC-PLAN-001 replaces it with the records under docs/domains/. This record restates the rule against the records. The aphorism is kept as quoted for fidelity.

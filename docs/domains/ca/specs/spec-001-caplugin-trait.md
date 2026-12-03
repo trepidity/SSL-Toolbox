@@ -62,7 +62,7 @@ See the Error surface column.
 1. V-1 — Verify by reading the trait and the Sectigo implementation; expected result: the seven methods and result types above.
 
 ## Evidence
-Source: ARCHITECTURE.md §8 (code block), §8.1 at commit 067d558; reconciled to `crates/ssl-toolbox-ca/src/lib.rs` (CA-ADR-006).
+Source: ARCHITECTURE.md §8 (code block), §8.1 at commit 6ac9c30; reconciled to `crates/ssl-toolbox-ca/src/lib.rs` (CA-ADR-006).
 
 ## Open Questions
 None.

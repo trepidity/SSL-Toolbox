@@ -40,7 +40,7 @@ Design principle 4 and the section 11.4 trust-boundary statement of the legacy A
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §11.4, §12 principle 4, §1 last paragraph at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §11.4, §12 principle 4, §1 last paragraph at commit 6ac9c30. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None.

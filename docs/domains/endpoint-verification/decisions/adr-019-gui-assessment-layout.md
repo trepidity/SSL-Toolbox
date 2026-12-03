@@ -40,7 +40,7 @@ Parity with the CLI (ARC-REQ-007) and EPV-ADR-009.
 None.
 
 ## Evidence
-Made by Claude (Opus) on Jared's behalf on 2026-12-03 while executing EPV-PLAN-002 Task 3 (commit c3753e3); not reviewed by the owner. Conflicts: none found; read EPV-SPEC-001/002, EPV-ADR-009.
+Made by Claude (Opus) on Jared's behalf on 2026-12-03 while executing EPV-PLAN-002 Task 3 (commit b7edb27); not reviewed by the owner. Conflicts: none found; read EPV-SPEC-001/002, EPV-ADR-009.
 
 ## Open Questions
 None.

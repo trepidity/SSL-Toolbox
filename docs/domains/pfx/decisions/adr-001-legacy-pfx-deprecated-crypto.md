@@ -40,7 +40,7 @@ Accepted because: Windows Server 2012, Java 8, and several hardware load balance
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §13 (--legacy PFX uses deprecated crypto) at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §13 (--legacy PFX uses deprecated crypto) at commit 6ac9c30. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None.

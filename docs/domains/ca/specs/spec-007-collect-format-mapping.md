@@ -49,7 +49,7 @@ None.
 1. V-1 — Verify with the mapping test in `ssl-toolbox-ca-sectigo`; expected result: each row maps as above.
 
 ## Evidence
-Source: ARCHITECTURE.md §9.4 at commit 067d558. The "Historical defect" paragraph (before this mapping existed, `chain` requested `x509CO` and `pkcs7` requested the literal string `pkcs7`, producing bare leaves and rejected requests) is kept here as context.
+Source: ARCHITECTURE.md §9.4 at commit 6ac9c30. The "Historical defect" paragraph (before this mapping existed, `chain` requested `x509CO` and `pkcs7` requested the literal string `pkcs7`, producing bare leaves and rejected requests) is kept here as context.
 
 ## Open Questions
 None.

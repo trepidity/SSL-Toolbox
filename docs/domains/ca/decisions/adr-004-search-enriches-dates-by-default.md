@@ -40,7 +40,7 @@ The extra request per result is the price of an answer; hence a flag and a page-
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §9.8 (first paragraphs) at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §9.8 (first paragraphs) at commit 6ac9c30. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None.

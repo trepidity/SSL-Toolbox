@@ -34,7 +34,7 @@ superseded_by: []
 None.
 
 ## Evidence
-Source: CONTRIBUTING.md (Issues) at commit 067d558; hive design docs/history/superpowers/specs/2026-04-17-hive-methodology-adoption-design.md (moved there by ARC-PLAN-001; approved 2026-04-17).
+Source: CONTRIBUTING.md (Issues) at commit 6ac9c30; hive design docs/history/superpowers/specs/2026-04-17-hive-methodology-adoption-design.md (moved there by ARC-PLAN-001; approved 2026-04-17).
 
 ## Open Questions
 The legacy text calls issues "the authoritative record of intent"; under the project-records layout requirement records govern intent. How an issue and its requirement record relate is not stated by the legacy text and is left to the owner.

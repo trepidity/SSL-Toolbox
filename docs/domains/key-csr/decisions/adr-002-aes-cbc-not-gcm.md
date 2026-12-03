@@ -40,7 +40,7 @@ Accepted because: OpenSSL CLI compatibility. The `openssl pkey -in key.pem` comm
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §13 (AES-CBC (not GCM) for encrypted keys) at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §13 (AES-CBC (not GCM) for encrypted keys) at commit 6ac9c30. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None.

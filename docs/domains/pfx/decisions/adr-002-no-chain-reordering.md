@@ -40,7 +40,7 @@ Accepted because: certificate files are already ambiguous enough; a "smart" re-o
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §13 (No certificate chain re-ordering at build time) at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §13 (No certificate chain re-ordering at build time) at commit 6ac9c30. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 The `view-cert` ordering rule is not a PFX behavior; it is recorded here because the legacy text states it under the same tradeoff. No other domain record covers `view-cert`.

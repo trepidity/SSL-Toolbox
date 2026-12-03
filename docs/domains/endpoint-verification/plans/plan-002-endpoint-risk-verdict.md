@@ -100,9 +100,9 @@ superseded_by: []
 Hybrid. Source: CONTRIBUTING.md. Automated per task; UAT by Jared: EPV-REQ-001 AC-5/AC-6, EPV-REQ-002 AC-6, EPV-REQ-003 AC-6–AC-8.
 
 ## Completion Evidence
-- Task 1: tiering, `public_key_curve`, `CERTIFICATE_INVALID`, verdict, default group probes — commits 067d558..adf2e31; workspace tests, clippy, fmt, no-default-features pass (implementer session, 2026-12-03). Rulings EPV-ADR-013..015.
-- Task 2: audit snapshot, CLI verdict, PQ box, `--fail-on`, USER_MANUAL, CHANGELOG — commits cf2826f..8061685; gates pass; live `verify-https -H cloudflare.com`: AT RISK, X25519MLKEM768 negotiated, PQ box without full scan, `--fail-on at-risk` exit 3. Local evidence: docs/evidence/EPV-PLAN-002/ (untracked). Rulings EPV-ADR-016..018.
-- Task 3: GUI types, verdict banner, assessment and PQ panels; EPV-ADR-018 core fix — commits 41ed899..c3753e3; `npm run typecheck`, `npm run build`, `cargo build -p ssl-toolbox-gui` and Rust gates pass. Ruling EPV-ADR-019.
+- Task 1: tiering, `public_key_curve`, `CERTIFICATE_INVALID`, verdict, default group probes — commits 6ac9c30..e641cdd; workspace tests, clippy, fmt, no-default-features pass (implementer session, 2026-12-03). Rulings EPV-ADR-013..015.
+- Task 2: audit snapshot, CLI verdict, PQ box, `--fail-on`, USER_MANUAL, CHANGELOG — commits e418f40..029e4e0; gates pass; live `verify-https -H cloudflare.com`: AT RISK, X25519MLKEM768 negotiated, PQ box without full scan, `--fail-on at-risk` exit 3. Local evidence: docs/evidence/EPV-PLAN-002/ (untracked). Rulings EPV-ADR-016..018.
+- Task 3: GUI types, verdict banner, assessment and PQ panels; EPV-ADR-018 core fix — commits 9d9488b..b7edb27; `npm run typecheck`, `npm run build`, `cargo build -p ssl-toolbox-gui` and Rust gates pass. Ruling EPV-ADR-019.
 - Pending UAT (Jared): EPV-REQ-001 AC-5/AC-6, EPV-REQ-002 AC-6, EPV-REQ-003 AC-6–AC-8.
 
 ## Open Questions

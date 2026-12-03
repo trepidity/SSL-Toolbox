@@ -50,7 +50,7 @@ None.
 1. V-1 — Verify at the ops-executor seam that every listed field is present for a multi-cert PFX, that `matches_leaf_certificate` reflects the key/leaf comparison, and that the two error/edge rows hold; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §5.4 at commit 067d558.
+Source: ARCHITECTURE.md §5.4 at commit 6ac9c30.
 
 ## Open Questions
 None.

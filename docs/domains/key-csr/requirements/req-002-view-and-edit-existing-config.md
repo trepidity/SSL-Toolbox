@@ -33,7 +33,7 @@ superseded_by: []
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §4.5 at commit 067d558.
+Source: ARCHITECTURE.md §4.5 at commit 6ac9c30.
 
 ## Open Questions
 None.

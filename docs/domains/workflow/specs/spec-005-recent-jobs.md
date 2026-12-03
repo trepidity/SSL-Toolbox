@@ -60,7 +60,7 @@ None.
 1. V-1 — Verify at the persisted-state seam that the 21st job evicts the oldest and that applying a job restores its artifacts; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §10.4 at commit 067d558. Replay items from the resolved hardening board (docs/history/superpowers/boards/2026-04-15-interactive-workflow-hardening-execution-board.md, IWH-01/03/07) are placed per WFL-ADR-004; the contract above is checked against `crates/ssl-toolbox-ops/src/workflow.rs` and `ops.rs`.
+Source: ARCHITECTURE.md §10.4 at commit 6ac9c30. Replay items from the resolved hardening board (docs/history/superpowers/boards/2026-04-15-interactive-workflow-hardening-execution-board.md, IWH-01/03/07) are placed per WFL-ADR-004; the contract above is checked against `crates/ssl-toolbox-ops/src/workflow.rs` and `ops.rs`.
 
 ## Open Questions
 None. The board's IWH-07 item is obsolete (WFL-ADR-007).

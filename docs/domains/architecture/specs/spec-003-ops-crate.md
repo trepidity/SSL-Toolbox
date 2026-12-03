@@ -51,7 +51,7 @@ None.
 2. V-2 — Verify that a front-end operation is reachable via `ssl_toolbox_ops::run(OpRequest)` at the ops-executor seam (ARC-SPEC-009).
 
 ## Evidence
-Source: ARCHITECTURE.md §2.1a at commit 067d558.
+Source: ARCHITECTURE.md §2.1a at commit 6ac9c30.
 
 ## Open Questions
 The legacy module table lists `credentials` only indirectly (CSR-SPEC-004 and ARCHITECTURE.md §9.1 name `ssl-toolbox-ops::credentials`); the table is kept as written.

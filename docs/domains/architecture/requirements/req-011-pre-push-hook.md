@@ -32,7 +32,7 @@ superseded_by: []
 None.
 
 ## Evidence
-Source: CONTRIBUTING.md (Local pre-push) at commit 067d558; hive design docs/history/superpowers/specs/2026-04-17-hive-methodology-adoption-design.md (moved there by ARC-PLAN-001; approved 2026-04-17).
+Source: CONTRIBUTING.md (Local pre-push) at commit 6ac9c30; hive design docs/history/superpowers/specs/2026-04-17-hive-methodology-adoption-design.md (moved there by ARC-PLAN-001; approved 2026-04-17).
 
 ## Open Questions
 The root README.md describes the hook as running only `cargo clippy`; CONTRIBUTING.md and the hook script run fmt then clippy. The hook script is the observed behavior.

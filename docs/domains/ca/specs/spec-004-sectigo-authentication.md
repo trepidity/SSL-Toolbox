@@ -50,7 +50,7 @@ Bearer token 401s propagate as errors (CA-SPEC-010).
 1. V-1 — Verify against committed fixtures and the live-tenant exercise noted in CA-SPEC-011 that the grant request shape is as above; expected result: yes.
 
 ## Evidence
-Source: ARCHITECTURE.md §9.1 at commit 067d558.
+Source: ARCHITECTURE.md §9.1 at commit 6ac9c30.
 
 ## Open Questions
 None. Token caching is CA-ADR-005 (CA-SPEC-012); the legacy "no in-memory cache" sentence is superseded.

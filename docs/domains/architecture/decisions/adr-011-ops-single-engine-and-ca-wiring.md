@@ -40,7 +40,7 @@ Statements in sections 2.1a, 2.5 and 8.3 of the legacy ARCHITECTURE.md; this mak
 None.
 
 ## Evidence
-Source: ARCHITECTURE.md §2.1a, §2.5, §8.3 step 5 at commit 067d558. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
+Source: ARCHITECTURE.md §2.1a, §2.5, §8.3 step 5 at commit 6ac9c30. Conflicts: none found; read the domain decision indexes and the other ARCHITECTURE.md sections.
 
 ## Open Questions
 None.
