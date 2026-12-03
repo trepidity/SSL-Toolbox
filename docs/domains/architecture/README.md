@@ -33,6 +33,10 @@ Prefix `ARC`. Workspace architecture, crate boundaries, cross-cutting contracts 
 | [ARC-ADR-009](decisions/adr-009-releases-ship-cli-only.md) | Releases ship the CLI only | proposed | Release workflow builds five CLI targets plus sha256sums; no desktop bundles |
 | [ARC-ADR-010](decisions/adr-010-no-transport-seam-network-verification.md) | Network-dependent verification has no injectable transport seam (known gap) | proposed | `OpRequest::VerifyEndpoint` reaches the network through sockets core constructs itself; no L0 coverage |
 | [ARC-ADR-011](decisions/adr-011-ops-single-engine-and-ca-wiring.md) | The ops crate is the single engine and the only place a CA plugin is wired | proposed | Front-ends call ops; only ops constructs a CA plugin; bypassing ops makes front-ends drift |
+| [ARC-ADR-012](decisions/adr-012-migration-domain-placement.md) | Legacy sections are placed in the domain of the capability they describe | proposed | Migration call: §3 to key-csr, state.json to workflow |
+| [ARC-ADR-013](decisions/adr-013-non-protections-as-excluded-scope.md) | §11.2 non-protections are the threat model's Excluded scope, not decisions | proposed | Migration call |
+| [ARC-ADR-014](decisions/adr-014-hive-design-one-time-items.md) | The hive design's deliverables, execution order and success criteria map to no ongoing record | proposed | Migration call |
+| [ARC-ADR-015](decisions/adr-015-legacy-contradictions-kept.md) | Contradictions inside ARCHITECTURE.md are kept verbatim as open questions, not resolved | proposed | Open questions for Jared |
 
 ## Specifications
 
@@ -59,4 +63,4 @@ Prefix `ARC`. Workspace architecture, crate boundaries, cross-cutting contracts 
 
 | ID | Title | Status | Summary |
 | --- | --- | --- | --- |
-| [ARC-EFF-001](efforts/eff-001-records-migration.md) | Migrate legacy governing documents into records | building | Records migration |
+| [ARC-EFF-001](efforts/eff-001-records-migration.md) | Migrate legacy governing documents into records | closing | Records migration |

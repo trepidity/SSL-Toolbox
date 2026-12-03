@@ -2,7 +2,7 @@
 id: EPV-EFF-001
 type: effort
 domain: endpoint-verification
-status: building
+status: closing
 owner: Jared
 base: f65bd29
 review: yes

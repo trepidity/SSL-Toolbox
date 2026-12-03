@@ -2,7 +2,7 @@
 id: ARC-EFF-001
 type: effort
 domain: architecture
-status: building
+status: closing
 owner: Jared
 base: d320f12
 review: no
@@ -21,4 +21,8 @@ Jared, 2026-12-03: "Complete the document migration too for ssl-toolkit"
 - ARC-PLAN-001 — migration of ARCHITECTURE.md, CONTRIBUTING.md rules, docs/superpowers/*, USER_MANUAL.md move — coded (06b2f03)
 
 ## Closure
-None.
+- Review: none (review: no).
+- Merged into feat/crypto-assessment-pq at 7e7d0e1; remaining legacy references repointed in 432cd65; check-records 0 failures; Rust and TS gates pass.
+- Migration calls: ARC-ADR-012, ARC-ADR-013, ARC-ADR-014, ARC-ADR-015 (proposed).
+- Open questions for Jared, kept in their records (ARC-ADR-015): ARC-ADR-009 (CLI-only releases vs Windows installers), CA-SPEC-004 vs CA-SPEC-012 (token cache), CA-SPEC-001/002 vs CA-SPEC-007 (CollectFormat), ARC-SPEC-004, CSR-SPEC-001, ARC-REQ-007, WFL-SPEC-005/006, EPV-SPEC-106.
+- Pending: Jared's acceptance.
