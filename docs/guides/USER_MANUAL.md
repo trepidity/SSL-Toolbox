@@ -456,7 +456,9 @@ ssl-toolbox verify-https --host example.com --fail-on at-risk
 
 The key exchange status is that of the group the server actually negotiated with the toolbox's default client. A server that merely accepts a post-quantum group on a probe, yet selects a classical one, reads `Vulnerable` (the finding names the groups it accepts); the probe results are listed as `server also accepts ...`. Key exchange findings are tiered: `P-384`, `P-521`, `ffdhe3072` and larger finite-field groups, and TLS 1.2 DHE of 3072 bits or more, are Warnings (interim); X25519, P-256, `ffdhe2048`, DHE below 3072 bits or of unknown size, and static RSA are Critical.
 
-`--no-verify` skips the chain (trust) validation only. The hostname and expiry checks still run and are reported, so an expired or wrong-name certificate still appears as a `CERTIFICATE_INVALID` finding and counts toward the verdict; the chain line reads `not checked (--no-verify)` and cannot produce a finding.
+For `verify-https`, `verify-ldaps`, `verify-smtp` and `verify-sql-server`, `--no-verify` skips chain (trust) validation only. The leaf certificate's hostname and validity-window checks still run, so a wrong-name, expired or not-yet-valid leaf still produces a Critical `CERTIFICATE_INVALID` finding and an `AT RISK` verdict. The chain line reads `not checked (--no-verify)` and produces no `CERTIFICATE_INVALID` finding for subject `chain`. Other crypto findings about presented certificates still apply; skipping chain validation does not establish chain trust or intermediate/root validity.
+
+The [chain-only `--no-verify` UAT checklist](NO_VERIFY_UAT.md) provides controlled endpoint cases, expected findings and exit codes, and an owner acceptance template.
 
 **Exit codes.** `verify-*` exits 1 when the connection, the STARTTLS or TDS upgrade, or the TLS handshake fails, with or without `--fail-on`; the error is printed and no verdict is shown. Findings and the verdict never change the exit status on their own. With `--fail-on at-risk` the command exits 3 when the verdict is `AT RISK`; with `--fail-on interim` it exits 3 for `AT RISK` or `INTERIM`. The full report is printed first.
 
@@ -516,7 +518,7 @@ ssl-toolbox verify-smtp --host smtp.example.com --fail-on at-risk
 | `--out`, `-o` | No | Save the verification report to a file |
 | `--fail-on LEVEL` | No | Exit with status 3 when the endpoint risk is at or above `LEVEL` (`at-risk` or `interim`) |
 
-The report ends with the same Security Assessment box as `verify-https`; SMTP and SQL Server report the negotiated key exchange group only, with no per-group ML-KEM probes.
+The report ends with the same Security Assessment box as `verify-https`; SMTP and SQL Server report the negotiated key exchange group only, with no per-group ML-KEM probes. Neither command performs per-version probing or accepts `--full-scan`.
 
 Unlike `verify-https` and `verify-ldaps`, this command speaks the SMTP protocol: it connects on plaintext, sends EHLO, checks for STARTTLS support, and upgrades the connection before extracting TLS details.
 
@@ -777,10 +779,10 @@ ssl-toolbox verify-https --host internal.corp.local --no-verify
 
 The output shows:
 - Negotiated cipher suite and protocol
-- Which TLS versions the server supports (1.0 through 1.3)
+- Which TLS versions the server supports (1.0 through 1.3), for HTTPS and LDAPS only
 - Whether the hostname matches the certificate
-- Whether the certificate is expired
-- Whether the chain verifies against the system trust store
+- Whether the leaf certificate is currently within its validity period
+- Whether the chain verifies against the system trust store, or `not checked (--no-verify)` when chain validation is skipped
 - A verdict (`AT RISK`, `INTERIM` or `NOT AT RISK`) with the findings behind it; add `--fail-on at-risk` to make a script fail on an at-risk endpoint (exit 3)
 
 ### Workflow: Convert Certificate Formats

@@ -65,7 +65,7 @@ None.
 | --- | --- | --- |
 | Old JSON / audit entry without `risk` | Default `NotAtRisk`/None; no comparison line | Next run |
 | `--fail-on` with a failed connection | Error printed, exit 1 (no verdict), with or without `--fail-on` — EPV-ADR-021, proposed | None |
-| `--no-verify` | No `CERTIFICATE_INVALID` findings; verdict from crypto only | None |
+| `--no-verify` | Chain trust validation is skipped (`chain_valid: None`); no `CERTIFICATE_INVALID` finding has subject `chain`. Hostname and expiry still run; each failure produces a Critical `CERTIFICATE_INVALID` finding and contributes to the verdict (EPV-ADR-030). Other assessment findings and the `--fail-on` policy are unchanged. | None |
 
 ## Verification Obligations
 1. V-1 — EPV-REQ-003 AC-1–AC-5 by unit tests of `assess` (exact codes, severities, level, reasons).

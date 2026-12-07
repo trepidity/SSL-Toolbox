@@ -34,7 +34,7 @@ A migration moves knowledge; resolving conflicts is the owner's call.
 ## Consequences
 - Positive: migration complete without owner input.
 - Negative: Several records carry known-stale or conflicting text until Jared rules.
-- Follow-up: Reconciled against the code and repository on 2026-12-03, each as its own proposed record: ARC-ADR-016 (releases), ARC-ADR-017 (core module table), ARC-ADR-018 (front-end differences), CA-ADR-006 (trait), CA-ADR-007 (CollectFormat), CSR-ADR-008 (config layers; CSR-ADR-009 and CSR-ADR-010 for two stale facts found on the way), WFL-ADR-004 and WFL-ADR-005 (workflow specs), EPV-ADR-020 (`--no-verify`, gap open for the owner). The token-cache contradiction was ruled by the owner in CA-ADR-005.
+- Follow-up: Reconciled against the code and repository on 2026-12-03, each as its own proposed record: ARC-ADR-016 (releases), ARC-ADR-017 (core module table), ARC-ADR-018 (front-end differences), CA-ADR-006 (trait), CA-ADR-007 (CollectFormat), CSR-ADR-008 (config layers; CSR-ADR-009 and CSR-ADR-010 for two stale facts found on the way), WFL-ADR-004 and WFL-ADR-005 (workflow specs), EPV-ADR-020 (`--no-verify`, historical gap subsequently resolved in the implementation by EPV-ADR-030 and PR #2; owner review and UAT remain pending in EPV-EFF-001). The token-cache contradiction was ruled by the owner in CA-ADR-005.
 
 ## Dependencies
 None.

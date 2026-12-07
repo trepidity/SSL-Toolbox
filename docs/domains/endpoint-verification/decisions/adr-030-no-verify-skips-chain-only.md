@@ -8,7 +8,7 @@ release_scope: [unresolved]
 applies_to: [endpoint-verification]
 depends_on: [EPV-SPEC-001, EPV-SPEC-002]
 external_dependencies: []
-supersedes: []
+supersedes: [EPV-ADR-020]
 superseded_by: []
 ---
 # `--no-verify` skips chain trust validation only

@@ -3,10 +3,10 @@
 //! These drive the built binary against a loopback TLS server, because the
 //! behavior at issue is the process exit status, which only the binary has.
 //! Nothing leaves 127.0.0.1. The server presents a self-signed RSA-2048
-//! certificate (an interim key under EPV-ADR-013). The server either offers
-//! only the classical X25519 group, which makes the endpoint at risk, or its
-//! OpenSSL defaults (hybrid ML-KEM), which leave it interim. `--no-verify`
-//! keeps certificate validation out of it.
+//! certificate (an interim key under EPV-ADR-013). Key exchange and leaf
+//! name/date fixtures isolate the findings that determine each verdict.
+//! `--no-verify` skips chain trust validation only; ordinary fixtures have a
+//! matching hostname and a valid time window, while retained-check cases vary them.
 
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -22,7 +22,7 @@ use openssl::hash::MessageDigest;
 use openssl::nid::Nid;
 use openssl::pkey::PKey;
 use openssl::rsa::Rsa;
-use openssl::ssl::{Ssl, SslContext, SslMethod};
+use openssl::ssl::{Ssl, SslContext, SslContextBuilder, SslMethod, SslVersion};
 use openssl::x509::{X509, X509NameBuilder};
 
 const BINARY: &str = env!("CARGO_BIN_EXE_ssl-toolbox");
@@ -38,11 +38,29 @@ impl TestServer {
     /// Completes (or fails) each handshake and closes the connection.
     /// `groups` restricts the offered key exchange groups.
     fn start(groups: Option<&str>) -> Self {
+        Self::start_with_certificate(HOST, -1, 1, |builder| {
+            if let Some(groups) = groups {
+                builder.set_groups_list(groups).unwrap();
+            }
+        })
+    }
+
+    /// Date bounds are ordered day offsets from now, avoiding boundary races.
+    fn start_with_certificate(
+        common_name: &str,
+        not_before_days: i64,
+        not_after_days: i64,
+        configure: impl FnOnce(&mut SslContextBuilder),
+    ) -> Self {
+        assert!(not_before_days < not_after_days);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
         let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
         let mut name = X509NameBuilder::new().unwrap();
-        // The loopback address the tests connect to: `--no-verify` still checks the
-        // hostname (EPV-ADR-030), so the CN must match it.
-        name.append_entry_by_nid(Nid::COMMONNAME, HOST).unwrap();
+        name.append_entry_by_nid(Nid::COMMONNAME, common_name)
+            .unwrap();
         let name = name.build();
         let mut serial = BigNum::new().unwrap();
         serial.rand(64, MsbOption::MAYBE_ZERO, false).unwrap();
@@ -53,19 +71,25 @@ impl TestServer {
         cert.set_subject_name(&name).unwrap();
         cert.set_issuer_name(&name).unwrap();
         cert.set_pubkey(&key).unwrap();
-        cert.set_not_before(Asn1Time::days_from_now(0).unwrap().as_ref())
-            .unwrap();
-        cert.set_not_after(Asn1Time::days_from_now(1).unwrap().as_ref())
-            .unwrap();
+        cert.set_not_before(
+            Asn1Time::from_unix(now + not_before_days * 86_400)
+                .unwrap()
+                .as_ref(),
+        )
+        .unwrap();
+        cert.set_not_after(
+            Asn1Time::from_unix(now + not_after_days * 86_400)
+                .unwrap()
+                .as_ref(),
+        )
+        .unwrap();
         cert.sign(&key, MessageDigest::sha256()).unwrap();
         let cert = cert.build();
 
         let mut builder = SslContext::builder(SslMethod::tls_server()).unwrap();
         builder.set_certificate(&cert).unwrap();
         builder.set_private_key(&key).unwrap();
-        if let Some(groups) = groups {
-            builder.set_groups_list(groups).unwrap();
-        }
+        configure(&mut builder);
         let ctx = builder.build();
 
         let listener = TcpListener::bind((HOST, 0)).unwrap();
@@ -176,6 +200,75 @@ fn fail_on_at_risk_passes_an_interim_endpoint_that_fail_on_interim_rejects() {
 
     let interim = verify_https("interim-vs-interim", server.port, &["--fail-on", "interim"]);
     assert_eq!(interim.status.code(), Some(3), "{}", stdout(&interim));
+}
+
+/// EPV-SPEC-106 V-5: each retained check can independently determine the
+/// verdict and `--fail-on` exit, even though chain trust is skipped.
+#[test]
+fn no_verify_retained_failures_control_the_verdict_and_fail_on_exit_status() {
+    let exit_cases: [(&str, &[&str], i32); 3] = [
+        ("default", &[], 0),
+        ("at-risk", &["--fail-on", "at-risk"], 3),
+        ("interim", &["--fail-on", "interim"], 3),
+    ];
+    for (subject, common_name, not_before, not_after, failed_row, passing_row) in [
+        (
+            "hostname",
+            "other.example",
+            -1,
+            1,
+            "Hostname Match: FAIL",
+            "Expiry Check:   Pass",
+        ),
+        (
+            "expiry",
+            HOST,
+            -30,
+            -1,
+            "Expiry Check:   FAIL",
+            "Hostname Match: Pass",
+        ),
+    ] {
+        // Pin a modern hybrid connection so the retained validation failure,
+        // rather than a classical/legacy connection, is the only Critical finding.
+        let server =
+            TestServer::start_with_certificate(common_name, not_before, not_after, |builder| {
+                builder
+                    .set_min_proto_version(Some(SslVersion::TLS1_3))
+                    .unwrap();
+                builder
+                    .set_max_proto_version(Some(SslVersion::TLS1_3))
+                    .unwrap();
+                builder.set_groups_list("X25519MLKEM768").unwrap();
+            });
+
+        for (mode, extra, expected_code) in exit_cases {
+            let label = format!("no-verify-{subject}-{mode}");
+            let output = verify_https(&label, server.port, extra);
+            let report = stdout(&output);
+            assert_eq!(
+                output.status.code(),
+                Some(expected_code),
+                "{label}: {report}"
+            );
+            assert!(report.contains("Verdict:        AT RISK"), "{report}");
+            assert!(report.contains(failed_row), "{report}");
+            assert!(report.contains(passing_row), "{report}");
+            assert!(
+                report.contains("Chain Valid:     not checked (--no-verify)"),
+                "{report}"
+            );
+            let critical: Vec<_> = report
+                .lines()
+                .filter(|line| line.contains("[CRITICAL]"))
+                .collect();
+            assert_eq!(critical.len(), 1, "{report}");
+            assert!(
+                critical[0].contains(&format!("[CRITICAL] {subject}:")),
+                "{report}"
+            );
+        }
+    }
 }
 
 /// EPV-SPEC-002 Error Behavior: a failed connection under `--fail-on` is the

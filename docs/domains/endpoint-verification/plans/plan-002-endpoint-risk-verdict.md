@@ -91,7 +91,7 @@ superseded_by: []
 
 ### Review Focus
 - RSA-PSS keys and EC keys on non-NIST curves (brainpool) must tier correctly.
-- `--no-verify` must not produce `CERTIFICATE_INVALID`.
+- Under `--no-verify`, `chain_valid` is absent and must not produce a `CERTIFICATE_INVALID` finding for `chain`; failed hostname and expiry checks must still produce Critical `CERTIFICATE_INVALID` findings and contribute to the verdict (EPV-ADR-030).
 - `--fail-on` must not swallow connection errors (exit 1 stays).
 - Old audit entries (no `risk_level`, no assessment) produce no spurious change lines.
 - A TLS 1.2-only endpoint: no group probes, `NO_TLS13` Warning, verdict from the groupless rules.
