@@ -20,7 +20,7 @@ Whether hostname, expiry and chain failures (EPV-SPEC-001 is crypto-only) feed t
 'At risk' that ignores an expired or untrusted certificate would mislead: such an endpoint is broken today regardless of algorithms.
 
 ## Decision
-When validation runs, each failed check is a Critical `CERTIFICATE_INVALID` finding (subject hostname/expiry/chain). With `--no-verify`, no such findings.
+Each present failed validation check is a Critical `CERTIFICATE_INVALID` finding (subject `hostname`, `expiry` or `chain`). As amended by EPV-ADR-030, `--no-verify` omits only chain trust validation: hostname and expiry checks remain present, and their failures still produce findings. An absent chain check does not produce a finding.
 
 ## Alternatives
 | Option | Benefits | Costs or limitations |

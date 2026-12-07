@@ -23,7 +23,7 @@ superseded_by: []
 ## Functional Requirements
 1. FR-1 — Every assessment carries a risk verdict: `AtRisk` (any Critical finding), `Interim` (no Critical, at least one Warning), `NotAtRisk` (neither), with `at_risk` true only for `AtRisk`, and the findings that decided it (EPV-SPEC-002).
 2. FR-2 — RSA/EC/FFDH findings are tiered per EPV-ADR-002.
-3. FR-3 — Certificate validation failures (hostname, expiry, chain), when validation runs, are Critical findings (EPV-ADR-012).
+3. FR-3 — Each present failed certificate validation check (hostname, expiry or chain) produces a Critical `CERTIFICATE_INVALID` finding. Under `--no-verify`, hostname and expiry still run; only the chain check is absent and cannot produce a finding (EPV-ADR-012 as amended by EPV-ADR-030).
 4. FR-4 — HTTPS/LDAPS verification probes the ML-KEM groups without `--full-scan` (EPV-ADR-010).
 5. FR-5 — The CLI prints the verdict first in the Security Assessment section and supports `--fail-on <at-risk|interim>` with exit code 3 (EPV-ADR-004).
 

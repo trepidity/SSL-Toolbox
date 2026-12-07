@@ -34,7 +34,7 @@ Prefix `EPV`. TLS endpoint verification (HTTPS, LDAPS, SMTP, SQL Server): probes
 | [EPV-ADR-017](decisions/adr-017-cli-assessment-rendering.md) | CLI assessment rendering details | proposed | PQ box header, colours, labels |
 | [EPV-ADR-018](decisions/adr-018-auth-detail-curve.md) | Authentication detail names the EC curve | proposed | `EC P-256` not `EC 256` |
 | [EPV-ADR-019](decisions/adr-019-gui-assessment-layout.md) | GUI assessment layout and tones | proposed | Banner first; CLI wording verbatim |
-| [EPV-ADR-020](decisions/adr-020-no-verify-skips-all-validation.md) | `--no-verify` skips all three validation checks, not chain validation only | proposed | Observed contract plus the gap against EPV-REQ-101 FR-3; open for the owner |
+| [EPV-ADR-020](decisions/adr-020-no-verify-skips-all-validation.md) | `--no-verify` skips all three validation checks, not chain validation only | superseded | Historical pre-remediation observation, superseded by EPV-ADR-030; chain-only bypass is implemented. Owner review/UAT remain pending |
 | [EPV-ADR-021](decisions/adr-021-verify-failure-exit-1.md) | A failed verification exits 1 by default | proposed | Supersedes EPV-ADR-016 |
 | [EPV-ADR-022](decisions/adr-022-negotiated-group-governs-status.md) | The negotiated group governs key-exchange status; probe-accepted PQ groups are capability | proposed | Classical session is never reported Hybrid |
 | [EPV-ADR-023](decisions/adr-023-legacy-only-requires-default-retry.md) | `LEGACY_ONLY_ENDPOINT` requires the default profile to fail twice | proposed | No false legacy finding on a transient error |
@@ -44,7 +44,7 @@ Prefix `EPV`. TLS endpoint verification (HTTPS, LDAPS, SMTP, SQL Server): probes
 | [EPV-ADR-027](decisions/adr-027-out-files-without-ansi.md) | Report files written with `--out` carry no ANSI colour codes | proposed | Plain-text report files |
 | [EPV-ADR-028](decisions/adr-028-unsent-root-not-examined.md) | Deferred: a root the server does not send is not examined | proposed | Presented certificates only |
 | [EPV-ADR-029](decisions/adr-029-self-signed-heuristic.md) | Declined: the self-signed heuristic stays `common_name == issuer` | proposed | Spec-mandated; rare trigger |
-| [EPV-ADR-030](decisions/adr-030-no-verify-skips-chain-only.md) | `--no-verify` skips chain trust validation only | proposed | Hostname and expiry still checked |
+| [EPV-ADR-030](decisions/adr-030-no-verify-skips-chain-only.md) | `--no-verify` skips chain trust validation only | proposed | Implemented in PR #2; hostname and expiry still checked. Owner review/UAT remain pending |
 | [EPV-ADR-031](decisions/adr-031-negotiated-box-dhe-size.md) | The Negotiated Connection box names groupless DHE with its size | proposed | Closure remediation |
 | [EPV-ADR-032](decisions/adr-032-chain-validation-label.md) | Audit and report labels say "Chain validation" | proposed | Closure remediation |
 | [EPV-ADR-033](decisions/adr-033-pq-not-selected-suffix-wording.md) | Wording of the PQ-accepted-but-not-selected suffix | proposed | Closure remediation |
@@ -66,7 +66,7 @@ Prefix `EPV`. TLS endpoint verification (HTTPS, LDAPS, SMTP, SQL Server): probes
 | [EPV-SPEC-103](specs/spec-103-full-scan-model.md) | Full-scan model | proposed | Protocol-pinned handshakes per locally testable cipher suite; untested when the protocol is rejected |
 | [EPV-SPEC-104](specs/spec-104-smtp-starttls-probe.md) | SMTP STARTTLS probe | proposed | connect_and_check_smtp: greeting, EHLO, STARTTLS, TLS upgrade; no version probing or scan |
 | [EPV-SPEC-105](specs/spec-105-sql-server-probe.md) | SQL Server probe | proposed | connect_and_check_sql_server: TDS 8.0 direct TLS then TDS 7.x PRELOGIN; never sends LOGIN7 |
-| [EPV-SPEC-106](specs/spec-106-no-verify-semantics.md) | `--no-verify` semantics | proposed | --no-verify skips hostname, expiry and chain checks; validation field is None; no CERTIFICATE_INVALID |
+| [EPV-SPEC-106](specs/spec-106-no-verify-semantics.md) | `--no-verify` semantics | proposed | Chain-only bypass; validation remains present, chain_valid is None, and failed hostname/expiry checks still produce CERTIFICATE_INVALID |
 
 ## Plans
 
@@ -80,3 +80,7 @@ Prefix `EPV`. TLS endpoint verification (HTTPS, LDAPS, SMTP, SQL Server): probes
 | ID | Title | Status | Summary |
 | --- | --- | --- | --- |
 | [EPV-EFF-001](efforts/eff-001-crypto-assessment.md) | Weak-crypto and post-quantum readiness checks for endpoint verification | closing | Weak-cipher and PQ checks in verify-* |
+
+## Guides
+
+- [Chain-only `--no-verify` owner UAT checklist](../../guides/NO_VERIFY_UAT.md) — executable verification cases and evidence template; manual execution and owner acceptance remain pending.

@@ -31,12 +31,21 @@ const HYBRID_GROUP: &str = "X25519MLKEM768";
 fn self_signed_rsa() -> (X509, PKey<Private>) {
     // The CN is the loopback address the tests connect to, so the hostname
     // check passes unless a test says otherwise.
-    self_signed_rsa_with(HOST, None)
+    self_signed_rsa_with(HOST, -1, 1)
 }
 
-/// A self-signed RSA-2048 certificate for `common_name`; `not_after` is a Unix
-/// timestamp (default: one day from now).
-fn self_signed_rsa_with(common_name: &str, not_after: Option<i64>) -> (X509, PKey<Private>) {
+/// A self-signed RSA-2048 certificate with an ordered validity interval,
+/// expressed as day offsets from now so date-failure fixtures avoid clock edges.
+fn self_signed_rsa_with(
+    common_name: &str,
+    not_before_days: i64,
+    not_after_days: i64,
+) -> (X509, PKey<Private>) {
+    assert!(not_before_days < not_after_days);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
     let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
     let mut name = X509NameBuilder::new().unwrap();
     name.append_entry_by_nid(Nid::COMMONNAME, common_name)
@@ -53,13 +62,19 @@ fn self_signed_rsa_with(common_name: &str, not_after: Option<i64>) -> (X509, PKe
     builder.set_issuer_name(&name).unwrap();
     builder.set_pubkey(&key).unwrap();
     builder
-        .set_not_before(Asn1Time::days_from_now(0).unwrap().as_ref())
+        .set_not_before(
+            Asn1Time::from_unix(now + not_before_days * 86_400)
+                .unwrap()
+                .as_ref(),
+        )
         .unwrap();
-    let not_after = match not_after {
-        Some(timestamp) => Asn1Time::from_unix(timestamp).unwrap(),
-        None => Asn1Time::days_from_now(1).unwrap(),
-    };
-    builder.set_not_after(not_after.as_ref()).unwrap();
+    builder
+        .set_not_after(
+            Asn1Time::from_unix(now + not_after_days * 86_400)
+                .unwrap()
+                .as_ref(),
+        )
+        .unwrap();
     builder.sign(&key, MessageDigest::sha256()).unwrap();
     (builder.build(), key)
 }
@@ -722,7 +737,7 @@ fn certificate_invalid_subjects(result: &ssl_toolbox_core::TlsCheckResult) -> Ve
 /// hostname and expiry are still checked and reported; the chain check is absent.
 #[test]
 fn no_verify_skips_the_chain_check_only() {
-    let (cert, key) = self_signed_rsa_with("other.example", None);
+    let (cert, key) = self_signed_rsa_with("other.example", -1, 1);
     let server = TestServer::start_with_cert(cert, key, |b| tls13_with_groups(b, HYBRID_GROUP));
 
     let skipped = connect_and_check(HOST, server.port, false, false).unwrap();
@@ -731,6 +746,21 @@ fn no_verify_skips_the_chain_check_only() {
     assert!(validation.expiry_check.as_ref().unwrap().passed);
     assert!(validation.chain_valid.is_none());
     assert_eq!(certificate_invalid_subjects(&skipped), vec!["hostname"]);
+
+    // The GUI receives a validation object with two check objects and an explicit
+    // null chain member, not an omitted member or an absent validation object.
+    let serialized = serde_json::to_value(&skipped).unwrap();
+    let serialized_validation = serialized["validation"]
+        .as_object()
+        .expect("serialized validation is an object");
+    assert!(serialized_validation["hostname_match"].is_object());
+    assert_eq!(serialized_validation["hostname_match"]["passed"], false);
+    assert!(serialized_validation["expiry_check"].is_object());
+    assert_eq!(serialized_validation["expiry_check"]["passed"], true);
+    assert_eq!(
+        serialized_validation.get("chain_valid"),
+        Some(&serde_json::Value::Null)
+    );
 
     let verified = connect_and_check(HOST, server.port, true, false).unwrap();
     let validation = verified.validation.as_ref().unwrap();
@@ -741,21 +771,50 @@ fn no_verify_skips_the_chain_check_only() {
     );
 }
 
-/// EPV-ADR-030 / EPV-SPEC-106 V-1: an expired certificate is reported under
+/// EPV-ADR-030 / EPV-SPEC-106 V-2: an expired certificate is reported under
 /// `--no-verify`, for expiry but not for chain.
 #[test]
 fn no_verify_reports_an_expired_certificate() {
-    let two_days_ago = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64
-        - 2 * 86_400;
-    let (cert, key) = self_signed_rsa_with(HOST, Some(two_days_ago));
+    assert_no_verify_validity_failure(-30, -1, "expired (ended ");
+}
+
+/// The retained expiry check also evaluates notBefore, using the real peer
+/// certificate rather than a synthetic failed-check message.
+#[test]
+fn no_verify_reports_a_not_yet_valid_certificate() {
+    assert_no_verify_validity_failure(1, 30, "not yet valid (starts ");
+}
+
+fn assert_no_verify_validity_failure(
+    not_before_days: i64,
+    not_after_days: i64,
+    expected_message: &str,
+) {
+    let (cert, key) = self_signed_rsa_with(HOST, not_before_days, not_after_days);
     let server = TestServer::start_with_cert(cert, key, |b| tls13_with_groups(b, HYBRID_GROUP));
 
     let result = connect_and_check(HOST, server.port, false, false).unwrap();
 
+    let validation = result.validation.as_ref().expect("validation is Some");
+    assert!(validation.hostname_match.as_ref().unwrap().passed);
+    let expiry = validation.expiry_check.as_ref().unwrap();
+    assert!(!expiry.passed);
+    assert!(expiry.message.starts_with(expected_message), "{expiry:?}");
+    assert!(validation.chain_valid.is_none());
     assert_eq!(certificate_invalid_subjects(&result), vec!["expiry"]);
-    assert!(result.validation.unwrap().chain_valid.is_none());
+    let finding = result
+        .assessment
+        .findings
+        .iter()
+        .find(|finding| finding.code == "CERTIFICATE_INVALID")
+        .unwrap();
+    assert_eq!(finding.severity, FindingSeverity::Critical);
+    assert_eq!(finding.category, FindingCategory::Certificate);
+    assert_eq!(finding.message, expiry.message);
     assert_eq!(result.assessment.risk.level, RiskLevel::AtRisk);
+    assert!(result.assessment.risk.at_risk);
+    assert_eq!(
+        result.assessment.risk.reasons,
+        vec!["CERTIFICATE_INVALID expiry"]
+    );
 }

@@ -2,16 +2,18 @@
 id: EPV-ADR-020
 type: decision
 domain: endpoint-verification
-status: proposed
+status: superseded
 owner: Jared
 release_scope: [unresolved]
 applies_to: [endpoint-verification, architecture]
 depends_on: [EPV-SPEC-106, EPV-SPEC-102, EPV-ADR-012]
 external_dependencies: []
 supersedes: []
-superseded_by: []
+superseded_by: [EPV-ADR-030]
 ---
 # `--no-verify` skips all three validation checks, not chain validation only
+
+> Historical observation before the EPV-EFF-001 closure remediation. The original Decision, Rationale, Consequences and Evidence below describe the earlier implementation. EPV-ADR-030 and merged PR #2 implement chain-only bypass; hostname and expiry remain checked. This account is retained for traceability. EPV-ADR-030 remains proposed, and owner review/UAT remain pending in EPV-EFF-001. Formal supersession is recorded in the lifecycle metadata; this does not mark EPV-ADR-030 accepted.
 
 ## Scope
 What `--no-verify` does on the verify commands (`verify-https`, `verify-ldaps`, `verify-smtp`, `verify-sql-server`) and the desktop app's equivalent, and the gap between that and what EPV-REQ-101 FR-3 and the legacy text promise. Not the validation algorithms (EPV-SPEC-102).
@@ -50,4 +52,4 @@ EPV-SPEC-106, EPV-SPEC-102, EPV-ADR-012.
 Made by Claude (Sonnet) on Jared's behalf on 2026-12-03 while reconciling ARC-PLAN-001 open questions (ARC-ADR-015); not reviewed by the owner. Verified against `crates/ssl-toolbox/src/main.rs` lines 155 and 586 (`/// Skip certificate validation`, `!no_verify` passed as `verify`); `crates/ssl-toolbox-core/src/tls.rs` lines 281 and 358-362 (the handshake always runs unverified; `validation = if verify { Some(validate_peer_cert(..)) } else { None }`); `crates/ssl-toolbox-core/src/validation.rs` lines 34-44 (`validate_peer_cert` runs all three checks together); `crates/ssl-toolbox-core/src/assessment.rs` lines 714-732 (`validation_findings` returns early on `None`) and test `no_validation_or_unrun_checks_yield_no_certificate_invalid` (line 2173); `crates/ssl-toolbox/src/display.rs` line 411 and `crates/ssl-toolbox-gui/ui/src/components.tsx` line 539 (no validation block when absent). The same `verify` flag reaches SMTP and SQL Server through `check_result_from_tls_stream` (`smtp.rs` line 98, `mssql.rs` lines 37 and 70). Conflicts: EPV-REQ-101 FR-3 and AC-1 ("`--no-verify` disables chain validation only") and ARC-REQ-009 BR-5 contradict this record's observed contract; both are outside the edit scope of this reconciliation and are left for the owner. Consistent with EPV-ADR-012, EPV-SPEC-002 (`--no-verify` row) and EPV-SPEC-102; read the endpoint-verification decision index, EPV-SPEC-102, EPV-SPEC-106, EPV-ADR-004, EPV-ADR-012, EPV-ADR-104, ARC-ADR-015.
 
 ## Open Questions
-None. Resolved by EPV-ADR-030 (chain-only; code changed to match).
+The implementation gap is resolved by EPV-ADR-030 and PR #2 (chain-only bypass; hostname and expiry remain checked). Owner review and behavioral acceptance remain pending in EPV-EFF-001; the historical observations above do not reopen the implemented choice or establish owner approval.

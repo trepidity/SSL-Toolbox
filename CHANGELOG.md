@@ -63,6 +63,14 @@ The audit log now records the key exchange group, PQ-safe, the findings and the
 risk level, and the run-to-run comparison reports changes to them. Entries written
 before this release carry none of these and produce no assessment lines.
 
+Follow-up to PR #2 reconciles EPV-SPEC-106 and the related requirements,
+decisions, domain index and manual with the implemented chain-only bypass,
+including the proposed supersession of EPV-ADR-020 by EPV-ADR-030. Regression
+coverage now checks coherent expired and future leaf certificates, the explicit
+serialized skipped-chain field, and retained-check CLI findings and exits; the
+[owner UAT checklist](docs/guides/NO_VERIFY_UAT.md) covers the remaining manual
+verification. Record approval, release scope and owner acceptance remain pending.
+
 Reference [#1](https://github.com/trepidity/SSL-Toolbox/issues/1) for full context.
 
 ### docs: governing documents migrated to project records
