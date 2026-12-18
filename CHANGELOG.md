@@ -6,6 +6,10 @@ All notable changes to ssl-toolbox are documented here.
 
 ## [Unreleased]
 
+---
+
+## v2.2.0 — 2026-12-18
+
 ### feat: redesign desktop GUI as an Asset-First Master-Detail Workbench (`558bf8e`) — closes #6
 
 Replaces the 21-form sidebar with a workbench that groups keys, CSRs and certificates by public key, guards unsaved config edits and brings Sectigo orders, command previews, host verification and inspection into one workspace.

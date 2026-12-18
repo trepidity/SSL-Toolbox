@@ -269,7 +269,7 @@ export default function App() {
         <div className="wb-topbar-left">
           <div className="rail-brand-inline">
             <strong>SSL Toolbox</strong>
-            <span>v2.1.4</span>
+            <span>v2.2.0</span>
           </div>
           <button
             type="button"
