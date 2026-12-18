@@ -47,6 +47,22 @@ export async function loadWorkbench(root?: string, persist = false): Promise<Wor
   }
 }
 
+export async function importWorkbenchFiles(paths: string[]): Promise<WorkbenchInventory> {
+  try {
+    return await invoke<WorkbenchInventory>("import_workbench_files", { paths });
+  } catch (error) {
+    throw normalizeError(error);
+  }
+}
+
+export async function removeImportedFiles(paths: string[]): Promise<WorkbenchInventory> {
+  try {
+    return await invoke<WorkbenchInventory>("remove_imported_files", { paths });
+  } catch (error) {
+    throw normalizeError(error);
+  }
+}
+
 export async function scanWorkspace(root?: string): Promise<WorkspaceSnapshot> {
   try {
     return await invoke<WorkspaceSnapshot>("scan_workspace", { root: root ?? null });

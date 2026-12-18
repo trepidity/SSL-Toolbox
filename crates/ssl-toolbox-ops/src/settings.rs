@@ -32,6 +32,9 @@ pub struct UiState {
     /// Last directory opened in the GUI workbench.
     #[serde(default)]
     pub workspace_root: Option<String>,
+    /// Individual certificate/key/config files imported into the workbench from outside the root.
+    #[serde(default)]
+    pub imported_files: Vec<String>,
 }
 
 impl UiState {

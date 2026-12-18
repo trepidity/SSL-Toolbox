@@ -1,5 +1,7 @@
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useMemo, useState } from "react";
 import { Badge, Empty } from "../components";
+import { ContextMenu, type ContextMenuState } from "../components/ContextMenu";
 import type { ConfigRecord, WorkbenchInventory } from "../lib/types";
 import type { WorkbenchNavTarget } from "../lib/workbenchNav";
 import { EditConfigView } from "./ConfigEdit";
@@ -8,16 +10,19 @@ export function ConfigsWorkbench({
   inventory,
   initialPath = "",
   onSaved,
+  onImportFiles,
   onNavigate,
 }: {
   inventory: WorkbenchInventory | null;
   initialPath?: string;
   onSaved: () => void;
+  onImportFiles: () => void;
   onNavigate: (target: WorkbenchNavTarget) => void;
 }) {
   const configs = useMemo(() => inventory?.configs ?? [], [inventory]);
   const [selectedPath, setSelectedPath] = useState(initialPath);
   const [findText, setFindText] = useState("");
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   const filtered = useMemo(() => {
     const q = findText.trim().toLowerCase();
@@ -62,12 +67,34 @@ export function ConfigsWorkbench({
           />
         </div>
 
-        <div className="wb-scroll-body">
+        <div
+          className="wb-scroll-body"
+          onContextMenu={(event) => {
+            event.preventDefault();
+            setContextMenu({
+              x: event.clientX,
+              y: event.clientY,
+              entries: [
+                { id: "imp-cnf", label: "Import existing .cnf…", onSelect: onImportFiles },
+                {
+                  id: "new-cnf",
+                  label: "New OpenSSL config…",
+                  onSelect: () => onNavigate({ route: "recipes", recipeTab: "newconfig" }),
+                },
+                {
+                  id: "from-cert",
+                  label: "Config from existing cert / CSR…",
+                  onSelect: () => onNavigate({ route: "recipes", recipeTab: "configfrom" }),
+                },
+              ],
+            });
+          }}
+        >
           {filtered.length === 0 ? (
             <div style={{ padding: 16 }}>
               <Empty
                 title="No OpenSSL configs in scope"
-                detail="Create a new .cnf or extract one from an existing certificate."
+                detail="Right-click to import an existing .cnf, create a new one, or extract one from a cert."
               />
             </div>
           ) : (
@@ -80,6 +107,34 @@ export function ConfigsWorkbench({
                     type="button"
                     className={isSel ? "wb-list-item is-selected" : "wb-list-item"}
                     onClick={() => setSelectedPath(cfg.path)}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setSelectedPath(cfg.path);
+                      setContextMenu({
+                        x: event.clientX,
+                        y: event.clientY,
+                        entries: [
+                          {
+                            id: "gen-csr",
+                            label: "Generate CSR from this config…",
+                            onSelect: () =>
+                              onNavigate({
+                                route: "recipes",
+                                recipeTab: "csr",
+                                configPath: cfg.path,
+                              }),
+                          },
+                          {
+                            id: "copy-path",
+                            label: "Copy .cnf path",
+                            onSelect: () => void writeText(cfg.path),
+                          },
+                          { type: "divider", id: "div-cfg" },
+                          { id: "imp-cnf-row", label: "Import existing .cnf…", onSelect: onImportFiles },
+                        ],
+                      });
+                    }}
                   >
                     <div className="wb-list-row">
                       <span className="mono wb-cell-primary">{cfg.name}</span>
@@ -147,6 +202,7 @@ export function ConfigsWorkbench({
           <EditConfigView initialPath={activePath} onSaved={onSaved} />
         </div>
       </section>
+      <ContextMenu menu={contextMenu} onClose={() => setContextMenu(null)} />
     </div>
   );
 }

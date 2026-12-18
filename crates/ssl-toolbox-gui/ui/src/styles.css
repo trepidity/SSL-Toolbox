@@ -1618,3 +1618,49 @@ button.ghost {
     max-height: 180px;
   }
 }
+
+/* ---------- Context Menu (flat 1-layer Meridian overlay) ---------- */
+
+.wb-context-menu {
+  background: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  min-width: 230px;
+  padding: 4px 0;
+  position: fixed;
+  z-index: 80;
+}
+
+.wb-context-item {
+  align-items: center;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  color: var(--text-primary);
+  display: flex;
+  font-size: 12.5px;
+  gap: 16px;
+  height: 30px;
+  justify-content: space-between;
+  padding: 0 12px;
+  text-align: left;
+  width: 100%;
+}
+
+.wb-context-item:hover:not(:disabled),
+.wb-context-item:focus-visible {
+  background: var(--accent-dim);
+  box-shadow: inset 2px 0 0 var(--accent);
+  outline: none;
+}
+
+.wb-context-item.is-danger {
+  color: var(--danger);
+}
+
+.wb-context-divider {
+  background: var(--border-subtle);
+  height: 1px;
+  margin: 4px 0;
+}

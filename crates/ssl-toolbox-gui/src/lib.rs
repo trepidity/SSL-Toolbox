@@ -130,6 +130,8 @@ struct SessionState {
     ca_requests: Vec<ssl_toolbox_ops::workflow::CaRequestRecord>,
     /// Last directory opened in the GUI workbench.
     workspace_root: Option<String>,
+    /// Individually imported files pinned to the workbench.
+    imported_files: Vec<String>,
 }
 
 /// Workflow memory, recent jobs, and org CSR defaults, for pre-filling forms.
@@ -142,7 +144,23 @@ fn load_session() -> SessionState {
         csr_defaults: config.csr_defaults,
         ca_requests: config.ui_state.ca_requests,
         workspace_root: config.ui_state.workspace_root,
+        imported_files: config.ui_state.imported_files,
     }
+}
+
+fn build_workbench(
+    state: &settings::UiState,
+    explicit_root: Option<&str>,
+) -> CmdResult<WorkbenchInventory> {
+    let resolved = resolve_workspace_root(explicit_root.or(state.workspace_root.as_deref()))
+        .ok_or_else(|| "Could not determine a directory to scan".to_string())?;
+    let audits = settings::load_validation_log();
+    Ok(WorkbenchInventory::scan_with_imports(
+        &resolved,
+        &state.imported_files,
+        &state.ca_requests,
+        &audits,
+    ))
 }
 
 /// Scan a directory and return grouped keysets + parsed OpenSSL configs for the workbench.
@@ -158,24 +176,56 @@ async fn load_workbench(
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string);
-        let chosen = requested.clone().or_else(|| state.workspace_root.clone());
-        let resolved = resolve_workspace_root(chosen.as_deref())
-            .ok_or_else(|| "Could not determine a directory to scan".to_string())?;
 
-        if persist.unwrap_or(false) && requested.is_some() {
-            state.workspace_root = Some(resolved.display().to_string());
+        if persist.unwrap_or(false)
+            && let Some(ref chosen) = requested
+        {
+            state.workspace_root = Some(chosen.clone());
             let _ = settings::save_state(&state);
         }
 
-        let audits = settings::load_validation_log();
-        Ok(WorkbenchInventory::scan(
-            &resolved,
-            &state.ca_requests,
-            &audits,
-        ))
+        build_workbench(&state, requested.as_deref())
     })
     .await
     .map_err(|error| format!("Workbench scan failed: {error}"))?
+}
+
+/// Pin existing certificate, key, CSR, PFX, or config files into the workbench.
+#[tauri::command]
+async fn import_workbench_files(paths: Vec<String>) -> CmdResult<WorkbenchInventory> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut state = settings::load_state();
+        for path in paths {
+            let trimmed = path.trim();
+            if !trimmed.is_empty()
+                && !state
+                    .imported_files
+                    .iter()
+                    .any(|existing| existing == trimmed)
+            {
+                state.imported_files.push(trimmed.to_string());
+            }
+        }
+        let _ = settings::save_state(&state);
+        build_workbench(&state, None)
+    })
+    .await
+    .map_err(|error| format!("Import failed: {error}"))?
+}
+
+/// Unpin imported file paths from the workbench without modifying files on disk.
+#[tauri::command]
+async fn remove_imported_files(paths: Vec<String>) -> CmdResult<WorkbenchInventory> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut state = settings::load_state();
+        state
+            .imported_files
+            .retain(|existing| !paths.iter().any(|target| target == existing));
+        let _ = settings::save_state(&state);
+        build_workbench(&state, None)
+    })
+    .await
+    .map_err(|error| format!("Remove failed: {error}"))?
 }
 
 /// Scan a directory for certificate artifacts so the UI can offer real paths
@@ -227,6 +277,8 @@ pub fn run() {
             list_actions,
             load_session,
             load_workbench,
+            import_workbench_files,
+            remove_imported_files,
             scan_workspace,
             default_export_dir,
             validation_history,

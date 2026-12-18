@@ -293,6 +293,7 @@ export interface SessionState {
   csrDefaults: CsrDefaults;
   caRequests: CaRequestRecord[];
   workspaceRoot: string | null;
+  importedFiles: string[];
 }
 
 export interface KeysetArtifacts {

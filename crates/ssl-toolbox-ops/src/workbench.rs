@@ -9,7 +9,7 @@ use ssl_toolbox_core::x509_utils::{extract_cert_chain_details, spki_sha256_from_
 use ssl_toolbox_core::{ConfigSummary, SanKind, SanName};
 
 use crate::audit::ValidationAuditEntry;
-use crate::workflow::{ArtifactKind, CaRequestRecord, WorkspaceSnapshot};
+use crate::workflow::{ArtifactKind, CaRequestRecord, WorkspaceSnapshot, detect_artifact_kind};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -82,8 +82,18 @@ impl WorkbenchInventory {
         ca_requests: &[CaRequestRecord],
         audits: &[ValidationAuditEntry],
     ) -> Self {
+        Self::scan_with_imports(root, &[], ca_requests, audits)
+    }
+
+    /// Scan `root` and merge individually imported files from outside `root`.
+    pub fn scan_with_imports(
+        root: &Path,
+        imported_files: &[String],
+        ca_requests: &[CaRequestRecord],
+        audits: &[ValidationAuditEntry],
+    ) -> Self {
         let snapshot = WorkspaceSnapshot::scan(root);
-        Self::from_snapshot(&snapshot, ca_requests, audits)
+        Self::from_snapshot_with_imports(&snapshot, imported_files, ca_requests, audits)
     }
 
     pub fn from_snapshot(
@@ -91,27 +101,33 @@ impl WorkbenchInventory {
         ca_requests: &[CaRequestRecord],
         audits: &[ValidationAuditEntry],
     ) -> Self {
+        Self::from_snapshot_with_imports(snapshot, &[], ca_requests, audits)
+    }
+
+    pub fn from_snapshot_with_imports(
+        snapshot: &WorkspaceSnapshot,
+        imported_files: &[String],
+        ca_requests: &[CaRequestRecord],
+        audits: &[ValidationAuditEntry],
+    ) -> Self {
         let root = &snapshot.root;
         let mut groups: BTreeMap<(String, String), KeysetArtifacts> = BTreeMap::new();
         let mut configs = Vec::new();
+        let mut seen_paths = std::collections::BTreeSet::new();
 
-        for file in &snapshot.files {
-            let full_path = root.join(&file.path);
+        let mut add_artifact = |full_path: PathBuf, rel_dir: String, kind: ArtifactKind| {
             let full_str = full_path.display().to_string();
-            let rel_dir = file
-                .path
-                .parent()
-                .map(|p| p.display().to_string())
-                .unwrap_or_default();
-            let stem = keyset_stem(&file.path, file.kind);
-            let entry = groups.entry((rel_dir.clone(), stem)).or_default();
+            if !seen_paths.insert(full_str.clone()) {
+                return;
+            }
+            let stem = keyset_stem(&full_path, kind);
+            let entry = groups.entry((rel_dir, stem)).or_default();
 
-            match file.kind {
+            match kind {
                 ArtifactKind::Config => {
                     entry.config.get_or_insert_with(|| full_str.clone());
                     if let Ok(text) = fs::read_to_string(&full_path) {
-                        let name = file
-                            .path
+                        let name = full_path
                             .file_name()
                             .map(|n| n.to_string_lossy().into_owned())
                             .unwrap_or_else(|| full_str.clone());
@@ -146,6 +162,30 @@ impl WorkbenchInventory {
                     entry.legacy_pfx.get_or_insert(full_str);
                 }
             }
+        };
+
+        for file in &snapshot.files {
+            let full_path = root.join(&file.path);
+            let rel_dir = file
+                .path
+                .parent()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default();
+            add_artifact(full_path, rel_dir, file.kind);
+        }
+
+        for raw_path in imported_files {
+            let path = PathBuf::from(raw_path.trim());
+            if !path.is_file() {
+                continue;
+            }
+            if let Some(kind) = detect_artifact_kind(&path) {
+                let dir_key = path
+                    .parent()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default();
+                add_artifact(path, dir_key, kind);
+            }
         }
 
         let config_by_path: BTreeMap<&str, &ConfigSummary> = configs
@@ -157,6 +197,8 @@ impl WorkbenchInventory {
         for ((rel_dir, stem), artifacts) in groups {
             let directory = if rel_dir.is_empty() {
                 root.display().to_string()
+            } else if Path::new(&rel_dir).is_absolute() {
+                rel_dir.clone()
             } else {
                 root.join(&rel_dir).display().to_string()
             };
@@ -573,5 +615,43 @@ OEK9+Kl7PpyOESV2twqrtc0pekHAGH3ZxzmtPsI84o8yHt5alhGoXs2V
         assert_eq!(ks.status, KeysetStatus::SpkiMismatch);
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn workbench_merges_imported_external_files_and_ignores_missing_ones() {
+        let root = unique_dir("import-root");
+        let external = unique_dir("import-ext");
+        let ext_cnf = external.join("portal.cnf");
+        let ext_key = external.join("portal.key");
+        let ext_csr = external.join("portal.csr");
+        let missing = external.join("deleted.crt");
+        write_sample_conf(&ext_cnf, "portal.example.test");
+        generate_key_and_csr(
+            ext_cnf.to_str().unwrap(),
+            ext_key.to_str().unwrap(),
+            ext_csr.to_str().unwrap(),
+            "changeit",
+        )
+        .unwrap();
+
+        let imported = vec![
+            ext_cnf.display().to_string(),
+            ext_key.display().to_string(),
+            ext_csr.display().to_string(),
+            missing.display().to_string(),
+        ];
+
+        let inventory = WorkbenchInventory::scan_with_imports(&root, &imported, &[], &[]);
+        assert_eq!(inventory.configs.len(), 1);
+        assert_eq!(inventory.keysets.len(), 1);
+        let ks = &inventory.keysets[0];
+        assert_eq!(ks.common_name, "portal.example.test");
+        assert_eq!(ks.directory, external.display().to_string());
+        assert!(ks.artifacts.config.is_some());
+        assert!(ks.artifacts.key.is_some());
+        assert!(ks.artifacts.csr.is_some());
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&external);
     }
 }

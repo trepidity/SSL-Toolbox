@@ -1,7 +1,14 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useState } from "react";
 import { CommandPalette } from "./components/CommandPalette";
-import { listActions, loadSession, loadWorkbench, runOp } from "./lib/api";
+import {
+  importWorkbenchFiles,
+  listActions,
+  loadSession,
+  loadWorkbench,
+  removeImportedFiles,
+  runOp,
+} from "./lib/api";
 import type {
   ActionInfo,
   CaRequestRecord,
@@ -53,6 +60,7 @@ export default function App() {
   const [defaults, setDefaults] = useState<CsrDefaults>(EMPTY_DEFAULTS);
   const [recentJobs, setRecentJobs] = useState<JobRecord[]>([]);
   const [caRequests, setCaRequests] = useState<CaRequestRecord[]>([]);
+  const [importedFiles, setImportedFiles] = useState<string[]>([]);
   const [inventory, setInventory] = useState<WorkbenchInventory | null>(null);
   const [loadingInventory, setLoadingInventory] = useState(false);
   const [actions, setActions] = useState<ActionInfo[]>([]);
@@ -65,6 +73,7 @@ export default function App() {
       setDefaults(session.csrDefaults);
       setRecentJobs(session.recentJobs);
       setCaRequests(session.caRequests);
+      setImportedFiles(session.importedFiles ?? []);
     } catch {
       /* First run with no state file is normal. */
     }
@@ -146,6 +155,44 @@ export default function App() {
       }
     } catch {
       /* Dialog cancellation or platform ACL error is non-fatal here. */
+    }
+  }
+
+  async function pickImportFiles() {
+    try {
+      const picked = await open({
+        multiple: true,
+        directory: false,
+        defaultPath: inventory?.root || undefined,
+        filters: [
+          {
+            name: "SSL/TLS Artifacts",
+            extensions: ["cnf", "conf", "key", "csr", "crt", "cer", "pem", "p7b", "p7c", "pfx", "p12"],
+          },
+        ],
+      });
+      const paths = Array.isArray(picked) ? picked : typeof picked === "string" ? [picked] : [];
+      if (paths.length === 0) return;
+      const next = await importWorkbenchFiles(paths);
+      setInventory(next);
+      await refreshSession();
+      const firstImported = next.keysets.find((ks) =>
+        Object.values(ks.artifacts).some((p) => p && paths.includes(p)),
+      );
+      if (firstImported) setSelectedKeysetId(firstImported.id);
+    } catch {
+      /* Dialog cancellation or unreadable file is non-fatal here. */
+    }
+  }
+
+  async function unpinImportedPaths(paths: string[]) {
+    if (paths.length === 0) return;
+    try {
+      const next = await removeImportedFiles(paths);
+      setInventory(next);
+      await refreshSession();
+    } catch {
+      /* Non-fatal */
     }
   }
 
@@ -306,9 +353,12 @@ export default function App() {
               inventory={inventory}
               loading={loadingInventory}
               selectedId={selectedKeysetId}
+              importedFiles={importedFiles}
               onSelect={setSelectedKeysetId}
               onNavigate={navigateTo}
               onChangeRoot={pickWorkspaceFolder}
+              onImportFiles={pickImportFiles}
+              onRemoveImported={unpinImportedPaths}
               onRefresh={() => void refreshInventory()}
             />
           ) : null}
@@ -318,6 +368,7 @@ export default function App() {
               inventory={inventory}
               initialPath={prefill?.configPath ?? ""}
               onSaved={refreshAll}
+              onImportFiles={pickImportFiles}
               onNavigate={navigateTo}
             />
           ) : null}

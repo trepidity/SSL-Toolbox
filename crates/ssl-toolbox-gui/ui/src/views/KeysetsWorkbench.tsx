@@ -1,5 +1,11 @@
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useMemo, useState } from "react";
 import { Badge, CopyButton, Empty, daysUntil } from "../components";
+import {
+  ContextMenu,
+  type ContextMenuEntry,
+  type ContextMenuState,
+} from "../components/ContextMenu";
 import type { KeysetRecord, KeysetStatus, WorkbenchInventory } from "../lib/types";
 import { shellQuote, type WorkbenchNavTarget } from "../lib/workbenchNav";
 
@@ -77,21 +83,28 @@ export function KeysetsWorkbench({
   inventory,
   loading,
   selectedId,
+  importedFiles,
   onSelect,
   onNavigate,
   onChangeRoot,
+  onImportFiles,
+  onRemoveImported,
   onRefresh,
 }: {
   inventory: WorkbenchInventory | null;
   loading: boolean;
   selectedId: string | null;
+  importedFiles: string[];
   onSelect: (id: string) => void;
   onNavigate: (target: WorkbenchNavTarget) => void;
   onChangeRoot: () => void;
+  onImportFiles: () => void;
+  onRemoveImported: (paths: string[]) => void;
   onRefresh: () => void;
 }) {
   const [filter, setFilter] = useState<KeysetFilter>("all");
   const [findText, setFindText] = useState("");
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   const keysets = useMemo(() => inventory?.keysets ?? [], [inventory]);
 
@@ -219,6 +232,153 @@ export function KeysetsWorkbench({
     };
   }, [selected, onNavigate]);
 
+  function openAreaContextMenu(event: React.MouseEvent) {
+    event.preventDefault();
+    setContextMenu({
+      x: event.clientX,
+      y: event.clientY,
+      entries: [
+        {
+          id: "import-files",
+          label: "Import existing file(s)…",
+          hint: ".crt .pfx .key .cnf",
+          onSelect: onImportFiles,
+        },
+        {
+          id: "open-folder",
+          label: "Choose workspace folder…",
+          onSelect: onChangeRoot,
+        },
+        { type: "divider", id: "div-1" },
+        {
+          id: "new-config",
+          label: "New OpenSSL config…",
+          onSelect: () => onNavigate({ route: "recipes", recipeTab: "newconfig" }),
+        },
+        {
+          id: "config-from-cert",
+          label: "Config from existing cert / CSR…",
+          onSelect: () => onNavigate({ route: "recipes", recipeTab: "configfrom" }),
+        },
+        { type: "divider", id: "div-2" },
+        {
+          id: "rescan",
+          label: "Rescan workspace",
+          onSelect: onRefresh,
+        },
+      ],
+    });
+  }
+
+  function openRowContextMenu(event: React.MouseEvent, item: KeysetRecord) {
+    event.preventDefault();
+    event.stopPropagation();
+    onSelect(item.id);
+    const { artifacts } = item;
+    const itemPaths = Object.values(artifacts).filter((p): p is string => Boolean(p));
+    const pinnedPaths = itemPaths.filter((p) => importedFiles.includes(p));
+
+    const entries: ContextMenuEntry[] = [];
+    if (artifacts.config) {
+      entries.push({
+        id: "edit-cnf",
+        label: "Edit OpenSSL config (.cnf)",
+        onSelect: () => onNavigate({ route: "configs", configPath: artifacts.config! }),
+      });
+    } else if (artifacts.cert || artifacts.csr) {
+      entries.push({
+        id: "extract-cnf",
+        label: "Generate .cnf from cert / CSR…",
+        onSelect: () =>
+          onNavigate({
+            route: "recipes",
+            recipeTab: "configfrom",
+            certPath: artifacts.cert ?? artifacts.csr ?? undefined,
+            outPath: `${item.directory}/${item.stem}.cnf`,
+          }),
+      });
+    }
+
+    if (artifacts.cert) {
+      entries.push({
+        id: "inspect-cert",
+        label: "Inspect certificate",
+        onSelect: () => onNavigate({ route: "inspect", inspectTab: "cert", certPath: artifacts.cert! }),
+      });
+    }
+    if (artifacts.csr) {
+      entries.push({
+        id: "inspect-csr",
+        label: "Inspect CSR",
+        onSelect: () => onNavigate({ route: "inspect", inspectTab: "csr", csrPath: artifacts.csr! }),
+      });
+    }
+    if (artifacts.pfx || artifacts.legacyPfx) {
+      entries.push({
+        id: "inspect-pfx",
+        label: "Inspect PFX bundle",
+        onSelect: () =>
+          onNavigate({
+            route: "inspect",
+            inspectTab: "pfx",
+            pfxPath: (artifacts.pfx ?? artifacts.legacyPfx)!,
+          }),
+      });
+    }
+    if (artifacts.cert && artifacts.key && !artifacts.pfx) {
+      entries.push({
+        id: "build-pfx",
+        label: "Build PFX bundle…",
+        onSelect: () =>
+          onNavigate({
+            route: "recipes",
+            recipeTab: "pfx",
+            keyPath: artifacts.key ?? undefined,
+            certPath: artifacts.cert ?? undefined,
+            chainPath: artifacts.chain ?? undefined,
+            outPath: `${item.directory}/${item.stem}.pfx`,
+          }),
+      });
+    }
+    entries.push({
+      id: "verify-host",
+      label: "Verify linked host (TLS)",
+      onSelect: () =>
+        onNavigate({
+          route: "verify",
+          verifyProtocol: "https",
+          host: item.linkedEndpoint ?? item.commonName,
+        }),
+    });
+    entries.push({ type: "divider", id: "div-row-1" });
+    entries.push({
+      id: "import-more",
+      label: "Import existing file(s)…",
+      onSelect: onImportFiles,
+    });
+    entries.push({
+      id: "copy-cn",
+      label: "Copy Common Name",
+      onSelect: () => void writeText(item.commonName),
+    });
+    entries.push({
+      id: "copy-cli",
+      label: "Copy Equivalent CLI",
+      onSelect: () => void writeText(buildRecommendedCli(item)),
+    });
+    if (pinnedPaths.length > 0) {
+      entries.push({ type: "divider", id: "div-row-2" });
+      entries.push({
+        id: "unpin",
+        label: "Remove imported item from workbench",
+        danger: true,
+        onSelect: () => onRemoveImported(pinnedPaths),
+      });
+    }
+
+    setContextMenu({ x: event.clientX, y: event.clientY, entries });
+  }
+
   return (
     <div className="wb-split">
       {/* Left: Collection Panel */}
@@ -265,14 +425,14 @@ export function KeysetsWorkbench({
           />
         </div>
 
-        <div className="wb-scroll-body">
+        <div className="wb-scroll-body" onContextMenu={openAreaContextMenu}>
           {filtered.length === 0 ? (
             <div style={{ padding: 20 }}>
               <Empty
                 title={keysets.length === 0 ? "No certificate artifacts found" : "No matching keysets"}
                 detail={
                   keysets.length === 0
-                    ? "Choose a workspace directory containing .cnf, .key, .csr, .crt, or .pfx files — or create a new OpenSSL config."
+                    ? "Right-click or use Import Existing / Change Folder to load .cnf, .key, .csr, .crt, or .pfx files."
                     : "Clear the search filter or switch tabs to see other keysets."
                 }
               />
@@ -303,6 +463,7 @@ export function KeysetsWorkbench({
                       key={item.id}
                       className={isSel ? "is-selected" : undefined}
                       onClick={() => onSelect(item.id)}
+                      onContextMenu={(event) => openRowContextMenu(event, item)}
                     >
                       <td>
                         <div className="wb-cell-primary mono">{item.commonName}</div>
@@ -343,6 +504,9 @@ export function KeysetsWorkbench({
               : "Not scanned"}
           </span>
           <div className="wb-rail-actions">
+            <button type="button" className="ghost" onClick={onImportFiles}>
+              Import Existing…
+            </button>
             <button type="button" className="ghost" onClick={onChangeRoot}>
               Change Folder…
             </button>
@@ -566,6 +730,7 @@ export function KeysetsWorkbench({
           </>
         )}
       </aside>
+      <ContextMenu menu={contextMenu} onClose={() => setContextMenu(null)} />
     </div>
   );
 }
