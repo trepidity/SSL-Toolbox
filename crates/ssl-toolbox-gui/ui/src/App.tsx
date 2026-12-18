@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CommandPalette } from "./components/CommandPalette";
 import { ResizableSplit } from "./components/ResizableSplit";
 import {
@@ -16,6 +16,7 @@ import type {
   CredentialStatus,
   CsrDefaults,
   EndpointProtocol,
+  EndpointVerification,
   JobRecord,
   WorkbenchInventory,
 } from "./lib/types";
@@ -50,7 +51,7 @@ function vaultChip(status: CredentialStatus | null): {
 }
 
 export default function App() {
-  const [route, setRoute] = useState<WorkbenchRoute>("keysets");
+  const [route, setActiveRoute] = useState<WorkbenchRoute>("keysets");
   const [caTab, setCaTab] = useState<CaTab>("orders");
   const [recipeTab, setRecipeTab] = useState<RecipeOpTab>("recipes");
   const [verifyProtocol, setVerifyProtocol] = useState<EndpointProtocol>("https");
@@ -67,34 +68,54 @@ export default function App() {
   const [actions, setActions] = useState<ActionInfo[]>([]);
   const [vaultStatus, setVaultStatus] = useState<CredentialStatus | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState("");
+  const [dirtyConfig, setDirtyConfig] = useState("");
+  const [configBlocked, setConfigBlocked] = useState(false);
+  const dirtyPath = useRef("");
+  const onDirtyChange = useCallback((path: string) => {
+    dirtyPath.current = path;
+    setDirtyConfig(path);
+    if (!path) setConfigBlocked(false);
+  }, []);
+  const sessionVersion = useRef(0);
+  const inventoryVersion = useRef(0);
 
   const refreshSession = useCallback(async () => {
+    const version = ++sessionVersion.current;
     try {
       const session = await loadSession();
+      if (version !== sessionVersion.current) return;
       setDefaults(session.csrDefaults);
       setRecentJobs(session.recentJobs);
       setCaRequests(session.caRequests);
       setImportedFiles(session.importedFiles ?? []);
-    } catch {
-      /* First run with no state file is normal. */
+    } catch (error) {
+      if (version === sessionVersion.current) setWorkspaceError(String(error));
     }
   }, []);
 
-  const refreshInventory = useCallback(async (explicitRoot?: string, persist = false) => {
+  const updateInventory = useCallback(async (load: () => Promise<WorkbenchInventory>) => {
+    const version = ++inventoryVersion.current;
     setLoadingInventory(true);
+    setWorkspaceError("");
     try {
-      const next = await loadWorkbench(explicitRoot, persist);
+      const next = await load();
+      if (version !== inventoryVersion.current) return;
       setInventory(next);
       setSelectedKeysetId((prev) => {
         if (prev && next.keysets.some((item) => item.id === prev)) return prev;
         return next.keysets[0]?.id ?? null;
       });
-    } catch {
-      /* Ignore unreadable initial cwd; user can pick a workspace folder. */
+      return next;
+    } catch (error) {
+      if (version === inventoryVersion.current) setWorkspaceError(String(error));
     } finally {
-      setLoadingInventory(false);
+      if (version === inventoryVersion.current) setLoadingInventory(false);
     }
   }, []);
+
+  const refreshInventory = useCallback((root?: string, persist = false) =>
+    updateInventory(() => loadWorkbench(root, persist)), [updateInventory]);
 
   const refreshVault = useCallback(async () => {
     try {
@@ -111,6 +132,28 @@ export default function App() {
     void refreshSession();
     void refreshInventory();
   }, [refreshSession, refreshInventory]);
+
+  function onVerified(result: EndpointVerification) {
+    void refreshSession();
+    if (result.exportedCerts.length) {
+      void refreshInventory();
+      return;
+    }
+    const { protocol, host, port, audit } = result;
+    const names = [host.toLowerCase(), audit.result?.leaf_common_name?.toLowerCase()];
+    setInventory((current) => {
+      if (!current) return current;
+      let changed = false;
+      const keysets = current.keysets.map((item) => {
+        if (!item.hasCommonName || !names.includes(item.commonName.toLowerCase())) return item;
+        const last = item.linkedEndpoint;
+        if (last?.protocol === protocol && last.host === host && last.port === port) return item;
+        changed = true;
+        return { ...item, linkedEndpoint: { protocol, host, port } };
+      });
+      return changed ? { ...current, keysets } : current;
+    });
+  }
 
   useEffect(() => {
     void refreshSession();
@@ -143,19 +186,27 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [paletteOpen]);
 
+  function mayLeaveConfig() {
+    if (!dirtyPath.current) return true;
+    setConfigBlocked(true);
+    return false;
+  }
+
   async function pickWorkspaceFolder() {
+    if (!mayLeaveConfig()) return;
     try {
       const picked = await open({
         multiple: false,
         directory: true,
         defaultPath: inventory?.root || undefined,
       });
-      if (typeof picked === "string") {
-        await refreshInventory(picked, true);
-        setRoute("keysets");
+      if (typeof picked !== "string" || !mayLeaveConfig()) return;
+      if (await refreshInventory(picked, true) && mayLeaveConfig()) {
+        setPrefill(null);
+        setActiveRoute("keysets");
       }
-    } catch {
-      /* Dialog cancellation or platform ACL error is non-fatal here. */
+    } catch (error) {
+      setWorkspaceError(String(error));
     }
   }
 
@@ -174,32 +225,34 @@ export default function App() {
       });
       const paths = Array.isArray(picked) ? picked : typeof picked === "string" ? [picked] : [];
       if (paths.length === 0) return;
-      const next = await importWorkbenchFiles(paths);
-      setInventory(next);
-      await refreshSession();
+      const next = await updateInventory(() => importWorkbenchFiles(paths));
+      if (!next) return;
+      void refreshSession();
       const firstImported = next.keysets.find((ks) =>
         Object.values(ks.artifacts).some((p) => p && paths.includes(p)),
       );
       if (firstImported) setSelectedKeysetId(firstImported.id);
-    } catch {
-      /* Dialog cancellation or unreadable file is non-fatal here. */
+    } catch (error) {
+      setWorkspaceError(String(error));
     }
   }
 
   async function unpinImportedPaths(paths: string[]) {
     if (paths.length === 0) return;
-    try {
-      const next = await removeImportedFiles(paths);
-      setInventory(next);
-      await refreshSession();
-    } catch {
-      /* Non-fatal */
-    }
+    const next = await updateInventory(() => removeImportedFiles(paths));
+    if (next) void refreshSession();
+  }
+
+  function setRoute(next: WorkbenchRoute) {
+    if (route === next || !mayLeaveConfig()) return;
+    setPrefill(null);
+    setActiveRoute(next);
   }
 
   function navigateTo(target: WorkbenchNavTarget) {
+    if (!mayLeaveConfig()) return;
     setPrefill(target);
-    setRoute(target.route);
+    setActiveRoute(target.route);
     if (target.keysetId) setSelectedKeysetId(target.keysetId);
     if (target.caTab) setCaTab(target.caTab);
     if (target.recipeTab) setRecipeTab(target.recipeTab);
@@ -358,6 +411,17 @@ export default function App() {
         }
         second={
           <main className="wb-main">
+            {configBlocked && dirtyConfig && (
+              <div role="alert" className="banner danger">
+                Save or revert the unsaved changes in {dirtyConfig} first.
+              </div>
+            )}
+            {workspaceError && (
+              <div role="alert" className="banner danger">
+                <span>{workspaceError}</span>
+                <button type="button" className="ghost" onClick={() => setWorkspaceError("")}>Dismiss</button>
+              </div>
+            )}
             {route === "keysets" ? (
               <KeysetsWorkbench
                 inventory={inventory}
@@ -375,8 +439,12 @@ export default function App() {
 
             {route === "configs" ? (
               <ConfigsWorkbench
+                key={prefill?.configPath ?? ""}
                 inventory={inventory}
                 initialPath={prefill?.configPath ?? ""}
+                dirtyPath={dirtyConfig}
+                onDirtyChange={onDirtyChange}
+                mayLeave={mayLeaveConfig}
                 onSaved={refreshAll}
                 onImportFiles={pickImportFiles}
                 onNavigate={navigateTo}
@@ -386,7 +454,7 @@ export default function App() {
             {route === "ca" ? (
               <CaHub
                 activeTab={caTab}
-                onTabChange={setCaTab}
+                onTabChange={(tab) => { if (tab !== caTab) navigateTo({ route: "ca", caTab: tab }); }}
                 caRequests={caRequests}
                 prefill={prefill}
                 onNavigate={navigateTo}
@@ -397,7 +465,7 @@ export default function App() {
             {route === "recipes" ? (
               <RecipesWorkbench
                 activeTab={recipeTab}
-                onTabChange={setRecipeTab}
+                onTabChange={(tab) => { if (tab !== recipeTab) navigateTo({ route: "recipes", recipeTab: tab }); }}
                 defaults={defaults}
                 prefill={prefill}
                 onNavigate={navigateTo}
@@ -408,16 +476,17 @@ export default function App() {
             {route === "verify" ? (
               <HostVerifyWorkbench
                 protocol={verifyProtocol}
-                onProtocolChange={setVerifyProtocol}
+                onProtocolChange={(protocol) => { if (protocol !== verifyProtocol) navigateTo({ route: "verify", verifyProtocol: protocol }); }}
                 initialHost={prefill?.host ?? ""}
-                onVerified={refreshAll}
+                initialPort={prefill?.port}
+                onVerified={onVerified}
               />
             ) : null}
 
             {route === "inspect" ? (
               <InspectToolsWorkbench
                 activeTab={inspectTab}
-                onTabChange={setInspectTab}
+                onTabChange={(tab) => { if (tab !== inspectTab) navigateTo({ route: "inspect", inspectTab: tab }); }}
                 prefill={prefill}
               />
             ) : null}

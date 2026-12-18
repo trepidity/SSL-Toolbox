@@ -30,7 +30,7 @@ const RECIPES: RecipeCardSpec[] = [
       { label: "2. Create key & CSR", target: { route: "recipes", recipeTab: "csr" } },
       { label: "3. Submit CSR to CA", target: { route: "ca", caTab: "submit" } },
     ],
-    cli: "ssl-toolbox new-config --cn svc.example.com --out svc.cnf && ssl-toolbox generate --conf svc.cnf --create-key",
+    cli: "ssl-toolbox new-config --out svc.cnf && ssl-toolbox generate --conf svc.cnf --key svc.key --csr svc.csr",
   },
   {
     id: "renew-from-cert",
@@ -43,7 +43,7 @@ const RECIPES: RecipeCardSpec[] = [
       { label: "2. Config from cert / CSR", target: { route: "recipes", recipeTab: "configfrom" } },
       { label: "3. Generate new key & CSR", target: { route: "recipes", recipeTab: "csr" } },
     ],
-    cli: "ssl-toolbox config --in live.pem --out renew.cnf && ssl-toolbox generate --conf renew.cnf --create-key",
+    cli: "ssl-toolbox config --input live.pem --out renew.cnf && ssl-toolbox generate --conf renew.cnf --key renew.key --csr renew.csr",
   },
   {
     id: "collect-and-pfx",
@@ -56,7 +56,7 @@ const RECIPES: RecipeCardSpec[] = [
       { label: "2. Inspect certificate", target: { route: "inspect", inspectTab: "cert" } },
       { label: "3. Build PFX bundle", target: { route: "recipes", recipeTab: "pfx" } },
     ],
-    cli: "ssl-toolbox ca collect --request-id <ID> --format chain --out svc.crt && ssl-toolbox pfx --key svc.key --cert svc.crt --out svc.pfx",
+    cli: "ssl-toolbox ca collect --id REQUEST_ID --format chain --out svc.crt && ssl-toolbox pfx --key svc.key --cert svc.crt --out svc.pfx",
   },
   {
     id: "legacy-pfx",
@@ -147,7 +147,7 @@ export function RecipesWorkbench({
                 </div>
                 <div className="wb-cli-box">
                   <div className="wb-cli-head">
-                    <span>Equivalent CLI</span>
+                    <span>CLI example</span>
                     <CopyButton text={recipe.cli} label="Copy CLI" />
                   </div>
                   <code className="mono">{recipe.cli}</code>

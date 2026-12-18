@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import {
   Badge,
   Banner,
@@ -16,10 +16,12 @@ import {
 import { ResizableSplit } from "../components/ResizableSplit";
 import { clearSecrets, useSecret } from "../lib/secrets";
 import { useOp } from "../lib/useOp";
-import { shellQuote } from "../lib/workbenchNav";
+import { previewTarget } from "../lib/api";
+import { shellQuote, verifyCommand } from "../lib/workbenchNav";
 import type {
   CryptoAssessment,
   EndpointProtocol,
+  EndpointVerification,
   FindingSeverity,
   PqStatus,
   RiskLevel,
@@ -111,14 +113,17 @@ function SecurityAssessment({ assessment }: { assessment: CryptoAssessment }) {
 export function VerifyView({
   protocol,
   initialHost = "",
+  initialPort,
   onVerified,
 }: {
   protocol: EndpointProtocol;
   initialHost?: string;
-  onVerified?: () => void;
+  initialPort?: number;
+  onVerified?: (result: EndpointVerification) => void;
 }) {
   const [host, setHost] = useState(initialHost);
-  const [port, setPort] = useState<string>(String(DEFAULT_PORT[protocol]));
+  const [port, setPort] = useState(String(initialPort ?? DEFAULT_PORT[protocol]));
+  const [command, setCommand] = useState("");
   const [verify, setVerify] = useState(true);
   const [fullScan, setFullScan] = useState(false);
   const [exportCerts, setExportCerts] = useState(false);
@@ -128,9 +133,22 @@ export function VerifyView({
   const bindPassword = useSecret();
   const op = useOp();
 
-  useEffect(() => {
-    if (initialHost) setHost(initialHost);
-  }, [initialHost]);
+  useLayoutEffect(() => {
+    setCommand("");
+    if (!host.trim()) return;
+    let current = true;
+    const delay = window.setTimeout(() => {
+      void previewTarget(protocol, host, port ? Number(port) : null)
+        .then((target) => {
+          if (current && target) setCommand(verifyCommand(protocol, ...target));
+        })
+        .catch(() => { if (current) setCommand(""); });
+    }, 180);
+    return () => {
+      current = false;
+      window.clearTimeout(delay);
+    };
+  }, [protocol, host, port]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -152,22 +170,21 @@ export function VerifyView({
               }
             : null,
       });
-      if (result) onVerified?.();
+      if (result?.outcome === "endpointVerified") onVerified?.(result);
     } finally {
       clearSecrets(bindPassword);
     }
   }
 
   const found = op.outcome?.outcome === "endpointVerified" ? op.outcome : null;
-  const cliSubcommand =
-    protocol === "sqlServer" ? "verify-sql-server" : `verify-${protocol}`;
-  const cliPreview = [
-    "ssl-toolbox",
-    cliSubcommand,
-    shellQuote(host || "example.com"),
-    port && Number(port) !== DEFAULT_PORT[protocol] ? `--port ${port}` : "",
+  const authenticated = ldapProbe && Boolean(bindDn || bindPassword.value);
+  const unsupportedExport = exportCerts && (protocol === "smtp" || !exportDir || /[\u0000-\u001f\u007f]/.test(exportDir));
+  const cliPreview = command && !unsupportedExport && [
+    command,
     !verify ? "--no-verify" : "",
     fullScan ? "--full-scan" : "",
+    ldapProbe && !authenticated ? "--ldap-config-test" : "",
+    exportCerts ? `--export-certs ${shellQuote(exportDir)}` : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -189,16 +206,16 @@ export function VerifyView({
               value={host}
               placeholder={PLACEHOLDER[protocol]}
               spellCheck={false}
-              onChange={(e) => setHost(e.target.value)}
+              onChange={(event) => setHost(event.target.value)}
             />
           </Field>
-          <Field label="Port" hint="A port embedded in the host above takes precedence.">
+          <Field label="Port" hint="A non-default port here overrides a port in the host.">
             <input
               type="number"
               value={port}
               min={1}
               max={65535}
-              onChange={(e) => setPort(e.target.value)}
+              onChange={(event) => setPort(event.target.value)}
             />
           </Field>
           <Checkbox
@@ -271,10 +288,10 @@ export function VerifyView({
           </form>
           <div className="wb-cli-box" style={{ marginTop: 16 }}>
             <div className="wb-cli-head">
-              <span>Equivalent CLI</span>
-              <CopyButton text={cliPreview} label="Copy CLI" />
+              <span>{authenticated ? "TLS only · authenticated LDAP probe omitted" : "Equivalent CLI"}</span>
+              {cliPreview && <CopyButton text={cliPreview} label="Copy CLI" />}
             </div>
-            <code className="mono">{cliPreview}</code>
+            <code className="mono">{cliPreview || (unsupportedExport ? "No CLI preview for this export selection." : "Enter a valid host and port.")}</code>
           </div>
         </div>
       }

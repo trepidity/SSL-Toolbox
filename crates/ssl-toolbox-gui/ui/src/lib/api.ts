@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   ActionInfo,
+  EndpointProtocol,
   OpOutcome,
   OpRequest,
   SessionState,
@@ -30,6 +31,10 @@ export async function runOp(request: OpRequest): Promise<OpOutcome> {
 
 export async function listActions(): Promise<ActionInfo[]> {
   return invoke<ActionInfo[]>("list_actions");
+}
+
+export function previewTarget(protocol: EndpointProtocol, host: string, port: number | null) {
+  return invoke<[string, number] | null>("preview_target", { protocol, host, port });
 }
 
 export async function loadSession(): Promise<SessionState> {

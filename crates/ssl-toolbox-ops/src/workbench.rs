@@ -3,12 +3,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use ssl_toolbox_core::config::summarize_conf;
-use ssl_toolbox_core::key_csr::{extract_csr_details_from_bytes, spki_sha256_from_csr_bytes};
-use ssl_toolbox_core::x509_utils::{extract_cert_chain_details, spki_sha256_from_cert_bytes};
+use ssl_toolbox_core::config::summarize_workspace_conf;
+use ssl_toolbox_core::key_csr::csr_details_and_spki;
+use ssl_toolbox_core::x509_utils::leaf_details_and_spki;
 use ssl_toolbox_core::{ConfigSummary, SanKind, SanName};
 
-use crate::audit::ValidationAuditEntry;
+use crate::audit::{ValidationAuditEntry, ValidationAuditStatus};
+use crate::endpoint::EndpointProtocol;
+use crate::workflow::ActionKind;
 use crate::workflow::{ArtifactKind, CaRequestRecord, WorkspaceSnapshot, detect_artifact_kind};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +42,7 @@ pub struct KeysetRecord {
     pub stem: String,
     pub directory: String,
     pub common_name: String,
+    pub has_common_name: bool,
     pub sans: Vec<String>,
     pub issuer: Option<String>,
     pub serial_number: Option<String>,
@@ -50,7 +53,15 @@ pub struct KeysetRecord {
     pub status: KeysetStatus,
     pub artifacts: KeysetArtifacts,
     pub ca_request: Option<CaRequestRecord>,
-    pub linked_endpoint: Option<String>,
+    pub linked_endpoint: Option<LinkedEndpoint>,
+    pub metadata_errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkedEndpoint {
+    pub host: String,
+    pub port: u16,
+    pub protocol: EndpointProtocol,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,6 +121,36 @@ impl WorkbenchInventory {
         ca_requests: &[CaRequestRecord],
         audits: &[ValidationAuditEntry],
     ) -> Self {
+        Self::index(
+            snapshot,
+            imported_files,
+            ca_requests,
+            &BTreeMap::new(),
+            audits,
+        )
+    }
+
+    pub fn scan_workspace(
+        root: &Path,
+        state: &crate::settings::UiState,
+        audits: &[ValidationAuditEntry],
+    ) -> Self {
+        Self::index(
+            &WorkspaceSnapshot::scan(root),
+            &state.imported_files,
+            &state.ca_requests,
+            &state.ca_request_spki,
+            audits,
+        )
+    }
+
+    fn index(
+        snapshot: &WorkspaceSnapshot,
+        imported_files: &[String],
+        ca_requests: &[CaRequestRecord],
+        order_keys: &BTreeMap<String, String>,
+        audits: &[ValidationAuditEntry],
+    ) -> Self {
         let root = &snapshot.root;
         let mut groups: BTreeMap<(String, String), KeysetArtifacts> = BTreeMap::new();
         let mut configs = Vec::new();
@@ -139,7 +180,7 @@ impl WorkbenchInventory {
                             path: full_str,
                             name,
                             directory,
-                            summary: summarize_conf(&text, full_path.parent()),
+                            summary: summarize_workspace_conf(&text),
                         });
                     }
                 }
@@ -193,6 +234,15 @@ impl WorkbenchInventory {
             .map(|c| (c.path.as_str(), &c.summary))
             .collect();
 
+        let endpoints = linked_endpoints(audits);
+        let mut orders = BTreeMap::new();
+        for order in ca_requests {
+            if !order.csr_path.is_empty()
+                && let Ok(path) = fs::canonicalize(&order.csr_path)
+            {
+                orders.entry(path).or_insert(order);
+            }
+        }
         let mut keysets = Vec::with_capacity(groups.len());
         for ((rel_dir, stem), artifacts) in groups {
             let directory = if rel_dir.is_empty() {
@@ -215,31 +265,35 @@ impl WorkbenchInventory {
                 .as_deref()
                 .and_then(|p| config_by_path.get(p).copied());
 
-            let common_name = cert_info
-                .as_ref()
-                .map(|c| c.common_name.clone())
-                .filter(|s| !s.is_empty() && s != "N/A")
-                .or_else(|| {
-                    csr_info
-                        .as_ref()
-                        .map(|c| c.common_name.clone())
-                        .filter(|s| !s.is_empty() && s != "N/A")
-                })
-                .or_else(|| conf_summary.and_then(|s| s.common_name.clone()))
-                .unwrap_or_else(|| stem.clone());
-
-            let sans = cert_info
-                .as_ref()
-                .map(|c| c.sans.clone())
-                .filter(|s| !s.is_empty())
-                .or_else(|| {
-                    csr_info
-                        .as_ref()
-                        .map(|c| c.sans.clone())
-                        .filter(|s| !s.is_empty())
-                })
-                .or_else(|| conf_summary.map(|s| format_config_sans(&s.sans)))
-                .unwrap_or_default();
+            let mut metadata_errors = Vec::new();
+            if artifacts.cert.is_some() && cert_info.is_none() {
+                metadata_errors.push("Certificate could not be read or parsed".to_owned());
+            }
+            if artifacts.csr.is_some() && csr_info.is_none() {
+                metadata_errors.push("CSR could not be read or parsed".to_owned());
+            }
+            let (identity, sans) = if artifacts.cert.is_some() {
+                (
+                    cert_info.as_ref().map(|cert| &cert.common_name),
+                    cert_info.as_ref().map(|cert| cert.sans.clone()),
+                )
+            } else if artifacts.csr.is_some() {
+                (
+                    csr_info.as_ref().map(|csr| &csr.common_name),
+                    csr_info.as_ref().map(|csr| csr.sans.clone()),
+                )
+            } else {
+                (
+                    conf_summary.and_then(|config| config.common_name.as_ref()),
+                    conf_summary.map(|config| format_config_sans(&config.sans)),
+                )
+            };
+            let identity = identity.filter(|name| !name.is_empty() && *name != "N/A");
+            let linked_endpoint = identity
+                .and_then(|name| endpoints.get(&name.to_ascii_lowercase()))
+                .cloned();
+            let common_name = identity.cloned().unwrap_or_else(|| stem.clone());
+            let sans = sans.unwrap_or_default();
 
             let cert_spki = cert_info.as_ref().and_then(|c| c.spki_sha256.clone());
             let csr_spki = csr_info.as_ref().and_then(|c| c.spki_sha256.clone());
@@ -247,19 +301,37 @@ impl WorkbenchInventory {
                 (Some(a), Some(b)) => Some(a == b),
                 _ => None,
             };
-            let spki_sha256 = cert_spki.or(csr_spki);
-
-            let ca_request = find_ca_request(&artifacts, &common_name, ca_requests);
-            let linked_endpoint = find_linked_endpoint(&common_name, audits);
-
-            let status =
-                classify_keyset_status(&artifacts, csr_cert_spki_match, ca_request.is_some());
+            let ca_request = artifacts.csr.as_ref().and_then(|path| {
+                let request = csr_info.as_ref()?;
+                let order = *orders.get(&fs::canonicalize(path).ok()?)?;
+                if let Some(key) = order_keys.get(&order.request_id) {
+                    if Some(key) != csr_spki.as_ref() {
+                        return None;
+                    }
+                } else if !order.common_name.is_empty()
+                    && !order.common_name.eq_ignore_ascii_case(&request.common_name)
+                {
+                    return None;
+                }
+                Some(order.clone())
+            });
+            let spki_sha256 = if artifacts.cert.is_some() {
+                cert_spki
+            } else {
+                csr_spki
+            };
+            let status = if metadata_errors.is_empty() {
+                classify_keyset_status(&artifacts, csr_cert_spki_match, ca_request.is_some())
+            } else {
+                KeysetStatus::Incomplete
+            };
 
             keysets.push(KeysetRecord {
                 id,
                 stem,
                 directory,
                 common_name,
+                has_common_name: identity.is_some(),
                 sans,
                 issuer: cert_info.as_ref().map(|c| c.issuer.clone()),
                 serial_number: cert_info.as_ref().map(|c| c.serial_number.clone()),
@@ -271,6 +343,7 @@ impl WorkbenchInventory {
                 artifacts,
                 ca_request,
                 linked_endpoint,
+                metadata_errors,
             });
         }
 
@@ -309,9 +382,7 @@ struct CsrMeta {
 
 fn read_cert_metadata(path: &str) -> Option<CertMeta> {
     let bytes = fs::read(path).ok()?;
-    let chain = extract_cert_chain_details(&bytes).ok()?;
-    let leaf = chain.into_iter().next()?;
-    let spki_sha256 = spki_sha256_from_cert_bytes(&bytes).ok();
+    let (leaf, key) = leaf_details_and_spki(&bytes).ok()?;
     Some(CertMeta {
         common_name: leaf.common_name,
         sans: leaf.sans,
@@ -319,18 +390,17 @@ fn read_cert_metadata(path: &str) -> Option<CertMeta> {
         serial_number: leaf.serial_number,
         not_before: leaf.not_before,
         not_after: leaf.not_after,
-        spki_sha256,
+        spki_sha256: Some(key),
     })
 }
 
 fn read_csr_metadata(path: &str) -> Option<CsrMeta> {
     let bytes = fs::read(path).ok()?;
-    let (common_name, sans) = extract_csr_details_from_bytes(&bytes).ok()?;
-    let spki_sha256 = spki_sha256_from_csr_bytes(&bytes).ok();
+    let (common_name, sans, key) = csr_details_and_spki(&bytes).ok()?;
     Some(CsrMeta {
         common_name,
         sans,
-        spki_sha256,
+        spki_sha256: Some(key),
     })
 }
 
@@ -351,46 +421,34 @@ fn format_config_sans(sans: &[SanName]) -> Vec<String> {
         .collect()
 }
 
-fn find_ca_request(
-    artifacts: &KeysetArtifacts,
-    common_name: &str,
-    ca_requests: &[CaRequestRecord],
-) -> Option<CaRequestRecord> {
-    if let Some(csr) = artifacts.csr.as_deref() {
-        let csr_file = Path::new(csr).file_name();
-        if let Some(found) = ca_requests.iter().find(|r| {
-            !r.csr_path.is_empty()
-                && (r.csr_path == csr || Path::new(&r.csr_path).file_name() == csr_file)
-        }) {
-            return Some(found.clone());
+fn linked_endpoints(audits: &[ValidationAuditEntry]) -> BTreeMap<String, LinkedEndpoint> {
+    let mut endpoints = BTreeMap::new();
+    for entry in audits.iter().rev() {
+        if entry.status != ValidationAuditStatus::Success {
+            continue;
         }
-    }
-    if !common_name.is_empty() {
-        return ca_requests
-            .iter()
-            .find(|r| !r.common_name.is_empty() && r.common_name.eq_ignore_ascii_case(common_name))
-            .cloned();
-    }
-    None
-}
-
-fn find_linked_endpoint(common_name: &str, audits: &[ValidationAuditEntry]) -> Option<String> {
-    if common_name.is_empty() {
-        return None;
-    }
-    audits.iter().rev().find_map(|entry| {
-        let host_matches = entry.host.eq_ignore_ascii_case(common_name);
-        let cn_matches = entry
+        let protocol = match entry.kind {
+            ActionKind::VerifyHttps => EndpointProtocol::Https,
+            ActionKind::VerifyLdaps => EndpointProtocol::Ldaps,
+            ActionKind::VerifySmtp => EndpointProtocol::Smtp,
+            ActionKind::VerifySqlServer => EndpointProtocol::SqlServer,
+            _ => continue,
+        };
+        let leaf_name = entry
             .result
             .as_ref()
-            .and_then(|r| r.leaf_common_name.as_deref())
-            .is_some_and(|cn| cn.eq_ignore_ascii_case(common_name));
-        if host_matches || cn_matches {
-            Some(format!("{}:{}", entry.host, entry.port))
-        } else {
-            None
+            .and_then(|result| result.leaf_common_name.as_deref());
+        for name in std::iter::once(entry.host.as_str()).chain(leaf_name) {
+            endpoints
+                .entry(name.to_ascii_lowercase())
+                .or_insert_with(|| LinkedEndpoint {
+                    host: entry.host.clone(),
+                    port: entry.port,
+                    protocol,
+                });
         }
-    })
+    }
+    endpoints
 }
 
 fn classify_keyset_status(
@@ -487,6 +545,7 @@ mod tests {
         .expect("write conf");
     }
 
+    // Group composite extensions correctly to avoid splitting one keyset (Jared GO, review #17).
     #[test]
     fn keyset_stem_groups_composite_extensions_with_base_name() {
         assert_eq!(
@@ -507,6 +566,7 @@ mod tests {
         );
     }
 
+    // Keep directory identities separate so CA orders cannot cross environments (Jared GO, review #17).
     #[test]
     fn workbench_groups_files_per_directory_and_parses_configs_and_csrs() {
         let root = unique_dir("grouping");
@@ -568,6 +628,7 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    // Flag unlike public keys to avoid presenting a mismatched certificate as ready (Jared GO, review #17).
     #[test]
     fn workbench_flags_spki_mismatch_between_csr_and_cert() {
         const OTHER_CERT_PEM: &str = "\
@@ -617,6 +678,7 @@ OEK9+Kl7PpyOESV2twqrtc0pekHAGH3ZxzmtPsI84o8yHt5alhGoXs2V
         let _ = fs::remove_dir_all(&root);
     }
 
+    // Merge existing imports without showing missing artifacts as present (Jared GO, review #17).
     #[test]
     fn workbench_merges_imported_external_files_and_ignores_missing_ones() {
         let root = unique_dir("import-root");

@@ -58,7 +58,7 @@ export function CreateKeyView({
         <form className="form" onSubmit={submit}>
           <PathField
             label="Output key file"
-            hint="An encrypted RSA-2048 private key is written here."
+            hint="Choose a new filename for the encrypted RSA-2048 key. Existing files are never replaced."
             value={out}
             onChange={setOut}
             placeholder="server.key"
@@ -427,7 +427,7 @@ export function ConfigFromExistingView({
 } = {}) {
   const [input, setInput] = useState(initialInput);
   const [out, setOut] = useState(initialOut || (initialInput ? withExtension(initialInput, "cnf") : ""));
-  const [isCsr, setIsCsr] = useState(/\.csr$/i.test(initialInput));
+  const [isCsr, setIsCsr] = useState(/\.csr(?:\.pem)?$/i.test(initialInput));
   const op = useOp();
 
   async function submit(event: React.FormEvent) {
@@ -447,7 +447,7 @@ export function ConfigFromExistingView({
             onChange={(next) => {
               setInput(next);
               if (!out) setOut(withExtension(next, "cnf"));
-              setIsCsr(/\.csr$/i.test(next));
+              setIsCsr(/\.csr(?:\.pem)?$/i.test(next));
             }}
             placeholder="server.crt"
           />

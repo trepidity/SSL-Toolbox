@@ -44,8 +44,16 @@ pub fn check_base_config(
     port: u16,
     bind_config: &LdapBindConfig,
 ) -> Result<LdapConfigCheckResult> {
-    let mut stream = crate::tls::perform_tls_handshake(host, port, None, None, false)
-        .context("Failed to connect to LDAPS endpoint")?;
+    let authenticate = !matches!(bind_config, LdapBindConfig::Anonymous);
+    if authenticate {
+        crate::validation::initialize_openssl_cert_env();
+    }
+    let mut stream = crate::tls::perform_tls_handshake(host, port, None, None, authenticate)
+        .context(if authenticate {
+            "LDAPS connection or server authentication failed; bind not sent"
+        } else {
+            "Failed to connect to LDAPS endpoint"
+        })?;
 
     check_root_dse_over_stream(&mut stream, host, port, bind_config)
 }
@@ -65,7 +73,7 @@ fn check_root_dse_over_stream<S: Read + Write>(
         parse_ldap_result(&bind_response, 0x61).context("Invalid LDAP bind response")?;
     if bind_result.code != 0 {
         anyhow::bail!(
-            "Anonymous LDAP bind failed with result code {}{}",
+            "LDAP bind failed with result code {}{}",
             bind_result.code,
             diagnostic_suffix(&bind_result.diagnostic_message)
         );

@@ -8,7 +8,7 @@ import {
 } from "../components/ContextMenu";
 import { ResizableSplit } from "../components/ResizableSplit";
 import type { KeysetRecord, KeysetStatus, WorkbenchInventory } from "../lib/types";
-import { shellQuote, type WorkbenchNavTarget } from "../lib/workbenchNav";
+import { shellQuote, verifyCommand, type WorkbenchNavTarget } from "../lib/workbenchNav";
 
 type KeysetFilter = "all" | "expiring" | "pending" | "attention";
 
@@ -27,6 +27,9 @@ function statusMeta(keyset: KeysetRecord): {
   needsAttention: boolean;
   isExpiring: boolean;
 } {
+  if (keyset.metadataErrors.length) {
+    return { label: "Unreadable", tone: "danger", needsAttention: true, isExpiring: false };
+  }
   if (keyset.status === "spkiMismatch") {
     return { label: "SPKI Mismatch", tone: "danger", needsAttention: true, isExpiring: false };
   }
@@ -51,31 +54,46 @@ function statusMeta(keyset: KeysetRecord): {
   };
 }
 
-function buildRecommendedCli(keyset: KeysetRecord): string {
+function verifyTarget(keyset: KeysetRecord): WorkbenchNavTarget {
+  return {
+    route: "verify",
+    verifyProtocol: keyset.linkedEndpoint?.protocol ?? "https",
+    host: keyset.linkedEndpoint?.host ?? (keyset.hasCommonName ? keyset.commonName : ""),
+    port: keyset.linkedEndpoint?.port,
+  };
+}
+
+function hasIdentityErrors(keyset: KeysetRecord): boolean {
+  return keyset.metadataErrors.length > 0 || keyset.csrCertSpkiMatch === false;
+}
+
+function buildRecommendedCli(keyset: KeysetRecord): string | null {
   const { artifacts } = keyset;
-  if (artifacts.cert && artifacts.key && !artifacts.pfx) {
+  const values = [keyset.directory, keyset.stem, ...Object.values(artifacts), keyset.caRequest?.request_id, keyset.linkedEndpoint?.host];
+  if (values.some((value) => value && /[\u0000-\u001f\u007f]/.test(value))) return null;
+  if (artifacts.cert && artifacts.key && !artifacts.pfx && !hasIdentityErrors(keyset)) {
     const out = `${keyset.directory}/${keyset.stem}.pfx`;
     const chainFlag = artifacts.chain ? ` --chain ${shellQuote(artifacts.chain)}` : "";
     return `ssl-toolbox pfx --key ${shellQuote(artifacts.key)} --cert ${shellQuote(artifacts.cert)}${chainFlag} --out ${shellQuote(out)}`;
   }
   if (keyset.caRequest && !artifacts.cert) {
     const out = `${keyset.directory}/${keyset.stem}.crt`;
-    return `ssl-toolbox ca collect --request-id ${shellQuote(keyset.caRequest.request_id)} --format chain --out ${shellQuote(out)}`;
+    return `ssl-toolbox ca collect --id ${shellQuote(keyset.caRequest.request_id)} --format chain --out ${shellQuote(out)}`;
   }
   if (artifacts.config && !artifacts.csr) {
     const key = artifacts.key ?? `${keyset.directory}/${keyset.stem}.key`;
     const csr = `${keyset.directory}/${keyset.stem}.csr`;
-    return `ssl-toolbox generate --conf ${shellQuote(artifacts.config)} --key ${shellQuote(key)} --out ${shellQuote(csr)}`;
+    return `ssl-toolbox generate --conf ${shellQuote(artifacts.config)} --key ${shellQuote(key)} --csr ${shellQuote(csr)}`;
   }
   if (keyset.linkedEndpoint) {
-    const host = keyset.linkedEndpoint.replace(/:\d+$/, "");
-    return `ssl-toolbox verify-https ${shellQuote(host)} --full-scan`;
+    const { host, port, protocol } = keyset.linkedEndpoint;
+    return verifyCommand(protocol, host, port);
   }
   if (artifacts.cert) {
-    return `ssl-toolbox view-cert ${shellQuote(artifacts.cert)}`;
+    return `ssl-toolbox view-cert --input ${shellQuote(artifacts.cert)}`;
   }
   if (artifacts.config) {
-    return `ssl-toolbox view-config ${shellQuote(artifacts.config)}`;
+    return `ssl-toolbox view-config --input ${shellQuote(artifacts.config)}`;
   }
   return "ssl-toolbox --help";
 }
@@ -148,8 +166,9 @@ export function KeysetsWorkbench({
     [filtered, keysets, selectedId],
   );
 
+  const recommendedCli = useMemo(() => selected && buildRecommendedCli(selected), [selected]);
   const primaryAction = useMemo(() => {
-    if (!selected) return null;
+    if (!selected || hasIdentityErrors(selected)) return null;
     const { artifacts } = selected;
     if (artifacts.cert && artifacts.key && !artifacts.pfx) {
       return {
@@ -326,7 +345,7 @@ export function KeysetsWorkbench({
           }),
       });
     }
-    if (artifacts.cert && artifacts.key && !artifacts.pfx) {
+    if (artifacts.cert && artifacts.key && !artifacts.pfx && !hasIdentityErrors(item)) {
       entries.push({
         id: "build-pfx",
         label: "Build PFX bundle…",
@@ -344,12 +363,7 @@ export function KeysetsWorkbench({
     entries.push({
       id: "verify-host",
       label: "Verify linked host (TLS)",
-      onSelect: () =>
-        onNavigate({
-          route: "verify",
-          verifyProtocol: "https",
-          host: item.linkedEndpoint ?? item.commonName,
-        }),
+      onSelect: () => onNavigate(verifyTarget(item)),
     });
     entries.push({ type: "divider", id: "div-row-1" });
     entries.push({
@@ -362,10 +376,11 @@ export function KeysetsWorkbench({
       label: "Copy Common Name",
       onSelect: () => void writeText(item.commonName),
     });
-    entries.push({
+    const cli = buildRecommendedCli(item);
+    if (cli) entries.push({
       id: "copy-cli",
       label: "Copy Equivalent CLI",
-      onSelect: () => void writeText(buildRecommendedCli(item)),
+      onSelect: () => void writeText(cli),
     });
     if (pinnedPaths.length > 0) {
       entries.push({ type: "divider", id: "div-row-2" });
@@ -562,6 +577,9 @@ export function KeysetsWorkbench({
                 ) : null}
               </div>
 
+              {selected.metadataErrors.map((error) => (
+                <div className="banner danger" key={error}>{error}. Check the source file.</div>
+              ))}
               {selected.csrCertSpkiMatch === false ? (
                 <div className="banner danger" style={{ marginBottom: 0 }}>
                   <div>
@@ -582,14 +600,14 @@ export function KeysetsWorkbench({
                 <dt>Expires (UTC)</dt>
                 <dd>{formatShortUtc(selected.notAfter)}</dd>
                 <dt>Linked host</dt>
-                <dd>{selected.linkedEndpoint ?? "Not verified yet"}</dd>
+                <dd>{selected.linkedEndpoint ? `${selected.linkedEndpoint.protocol} · ${selected.linkedEndpoint.host} · port ${selected.linkedEndpoint.port}` : "Not verified yet"}</dd>
                 <dt>CA request</dt>
                 <dd>
                   {selected.caRequest
                     ? `${selected.caRequest.request_id} (${selected.caRequest.profile || "CA"})`
                     : "—"}
                 </dd>
-                <dt>SANs ({selected.sans.length})</dt>
+                <dt>{selected.artifacts.cert ? "Certificate " : selected.artifacts.csr ? "CSR " : selected.artifacts.config ? "Config " : ""}SANs ({selected.sans.length})</dt>
                 <dd>{selected.sans.length > 0 ? selected.sans.join(", ") : "—"}</dd>
               </dl>
 
@@ -618,8 +636,7 @@ export function KeysetsWorkbench({
                     onNavigate({
                       route: "recipes",
                       recipeTab: "key",
-                      outPath:
-                        selected.artifacts.key ?? `${selected.directory}/${selected.stem}.key`,
+                      outPath: selected.artifacts.key ? undefined : `${selected.directory}/${selected.stem}.key`,
                     })
                   }
                 />
@@ -680,6 +697,7 @@ export function KeysetsWorkbench({
                 <PipelineRow
                   label="5. PKCS#12 Bundle (.pfx)"
                   present={Boolean(selected.artifacts.pfx || selected.artifacts.legacyPfx)}
+                  disabled={!selected.artifacts.pfx && !selected.artifacts.legacyPfx && hasIdentityErrors(selected)}
                   actionLabel={
                     selected.artifacts.pfx || selected.artifacts.legacyPfx
                       ? "Inspect PFX"
@@ -706,9 +724,9 @@ export function KeysetsWorkbench({
               <div className="wb-cli-box">
                 <div className="wb-cli-head">
                   <span>Equivalent CLI</span>
-                  <CopyButton text={buildRecommendedCli(selected)} label="Copy CLI" />
+                  {recommendedCli && <CopyButton text={recommendedCli} label="Copy CLI" />}
                 </div>
-                <code className="mono">{buildRecommendedCli(selected)}</code>
+                <code className="mono">{recommendedCli ?? "Preview unavailable for paths containing control characters."}</code>
               </div>
             </div>
 
@@ -718,13 +736,7 @@ export function KeysetsWorkbench({
                 <button
                   type="button"
                   className="ghost"
-                  onClick={() =>
-                    onNavigate({
-                      route: "verify",
-                      verifyProtocol: "https",
-                      host: selected.linkedEndpoint ?? selected.commonName,
-                    })
-                  }
+                  onClick={() => onNavigate(verifyTarget(selected))}
                 >
                   Verify Host
                 </button>
@@ -749,11 +761,13 @@ function PipelineRow({
   label,
   present,
   actionLabel,
+  disabled,
   onAction,
 }: {
   label: string;
   present: boolean;
   actionLabel: string;
+  disabled?: boolean;
   onAction: () => void;
 }) {
   return (
@@ -761,7 +775,7 @@ function PipelineRow({
       <span className={present ? "wb-pipe-name" : "wb-pipe-name muted"}>
         <span className="mono">{present ? "●" : "○"}</span> {label}
       </span>
-      <button type="button" className="wb-link-btn" onClick={onAction}>
+      <button type="button" className="wb-link-btn" disabled={disabled} onClick={onAction}>
         {actionLabel}
       </button>
     </div>

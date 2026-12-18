@@ -63,7 +63,7 @@ export function InspectCertView({ initialPath = "" }: { initialPath?: string } =
             title={op.outcome.chain.length > 1 ? "Certificate chain" : "Certificate"}
             aside={<Badge tone="neutral">{op.outcome.chain.length} cert{op.outcome.chain.length === 1 ? "" : "s"}</Badge>}
           >
-            <CertChain chain={op.outcome.chain} />
+            <CertChain chain={op.outcome.chain} leafIndex={op.outcome.leafIndex} leafLabel="Leaf certificate" />
           </Panel>
         ) : null}
         {!op.error && !op.outcome ? (

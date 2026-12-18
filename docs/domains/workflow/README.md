@@ -34,8 +34,12 @@ Prefix `WFL`. Workflow memory, persistent state, palette and workspace scanning.
 
 ## Plans
 
-None yet.
+| ID | Title | Status | Summary |
+| --- | --- | --- | --- |
+| [WFL-PLAN-001](plans/plan-001-workbench-safety.md) | Workbench safety | provisional | Remediate the 17 deep review findings for #6 |
 
 ## Efforts
 
-None yet.
+| ID | Title | Status | Summary |
+| --- | --- | --- | --- |
+| [WFL-EFF-001](efforts/eff-001-workbench-safety.md) | Workbench safety | building | Safe, consistent certificate workflows across surfaces |

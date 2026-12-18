@@ -242,11 +242,21 @@ impl SectigoPlugin {
         }
     }
 
-    fn strip_csr(csr: &str) -> String {
-        csr.lines()
-            .filter(|line| !line.starts_with("-----"))
-            .collect::<Vec<_>>()
-            .join("")
+    fn strip_csr(csr: &str) -> Result<String> {
+        let body = csr
+            .trim()
+            .strip_prefix("-----BEGIN CERTIFICATE REQUEST-----")
+            .and_then(|rest| rest.strip_suffix("-----END CERTIFICATE REQUEST-----"))
+            .context("Expected one PEM certificate request")?;
+        let encoded = body.split_ascii_whitespace().collect::<String>();
+        if encoded.is_empty()
+            || !encoded
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"+/=".contains(&byte))
+        {
+            return Err(anyhow!("Invalid certificate request body"));
+        }
+        Ok(encoded)
     }
 }
 
@@ -426,7 +436,22 @@ impl CaPlugin for SectigoPlugin {
     }
 
     fn submit_csr(&self, csr_pem: &str, options: &SubmitOptions, debug: bool) -> Result<String> {
-        let stripped_csr = Self::strip_csr(csr_pem);
+        let mut warnings = Vec::new();
+        let id = self.submit_csr_with_warnings(csr_pem, options, debug, &mut warnings)?;
+        for warning in warnings {
+            eprintln!("Warning: {warning}");
+        }
+        Ok(id)
+    }
+
+    fn submit_csr_with_warnings(
+        &self,
+        csr_pem: &str,
+        options: &SubmitOptions,
+        debug: bool,
+        warnings: &mut Vec<String>,
+    ) -> Result<String> {
+        let stripped_csr = Self::strip_csr(csr_pem)?;
 
         println!("Authenticating with Sectigo SCM...");
         let token = self.token(debug)?;
@@ -475,10 +500,6 @@ impl CaPlugin for SectigoPlugin {
         if debug {
             println!("DEBUG: Sectigo Enrollment Request:");
             println!("  URL: {}/api/ssl/v1/enroll", self.api_base);
-            println!(
-                "  Payload: {}",
-                serde_json::to_string_pretty(&payload).unwrap_or_default()
-            );
         }
 
         let response = client
@@ -490,13 +511,7 @@ impl CaPlugin for SectigoPlugin {
             .context("Failed to send enrollment request")?;
 
         if !response.status().is_success() {
-            let status = response.status();
-            let body = response
-                .text()
-                .unwrap_or_else(|_| "Could not read body".to_string());
-            println!("  Enrollment Error Status: {}", status);
-            println!("  Enrollment Error Body: {}", body);
-            return Err(anyhow!("Enrollment failed: {} - {}", status, body));
+            return Err(anyhow!("Enrollment failed: {}", response.status()));
         }
 
         let enroll_res: EnrollResponse = response.json()?;
@@ -520,16 +535,18 @@ impl CaPlugin for SectigoPlugin {
                 .header("Content-Type", "application/json")
                 .bearer_auth(&token)
                 .json(&update_payload)
-                .send()
-                .context("Failed to attach description")?;
-
-            if !response.status().is_success() {
-                println!(
-                    "  Warning: Failed to attach description: {}",
+                .send();
+            match response {
+                Ok(response) if response.status().is_success() => {
+                    println!("  Description attached successfully.")
+                }
+                Ok(response) => warnings.push(format!(
+                    "Order created, but attaching the description failed: {}",
                     response.status()
-                );
-            } else {
-                println!("  Description attached successfully.");
+                )),
+                Err(_) => warnings.push(
+                    "Order created, but the description update could not be confirmed.".to_string(),
+                ),
             }
         }
 

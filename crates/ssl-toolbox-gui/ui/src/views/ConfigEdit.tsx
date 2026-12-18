@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Badge, Banner, CopyButton, Empty, Panel, PathField, SubmitButton, sanKindInfo } from "../components";
 import { ResizableSplit } from "../components/ResizableSplit";
 import type { ConfigSummary } from "../lib/types";
@@ -16,10 +16,12 @@ export function EditConfigView({
   initialPath = "",
   embedded = false,
   onSaved,
+  onDirtyChange,
 }: {
   initialPath?: string;
   embedded?: boolean;
   onSaved?: () => void;
+  onDirtyChange?: (path: string) => void;
 } = {}) {
   const [path, setPath] = useState(initialPath);
   const [text, setText] = useState("");
@@ -28,27 +30,37 @@ export function EditConfigView({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadedPath, setLoadedPath] = useState("");
+  const requestVersion = useRef(0);
 
   const dirty = loadedText !== null && text !== loadedText;
 
+  useLayoutEffect(() => {
+    onDirtyChange?.(dirty ? loadedPath : "");
+  }, [dirty, loadedPath, onDirtyChange]);
+
   const loadPath = useCallback(async (targetPath: string) => {
     if (!targetPath) return;
+    const version = ++requestVersion.current;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
       const outcome = await runOp({ op: "loadConfig", path: targetPath });
-      if (outcome.outcome === "configLoaded") {
+      if (version !== requestVersion.current) return;
+      if (outcome.outcome === "configLoaded" && outcome.path === targetPath) {
+        setLoadedPath(targetPath);
         setText(outcome.text);
         setLoadedText(outcome.text);
         setSummary(outcome.summary);
       }
     } catch (caught) {
+      if (version !== requestVersion.current) return;
       setError(caught instanceof Error ? caught.message : String(caught));
       setSummary(null);
       setLoadedText(null);
     } finally {
-      setBusy(false);
+      if (version === requestVersion.current) setBusy(false);
     }
   }, []);
 
@@ -57,20 +69,24 @@ export function EditConfigView({
       setPath(initialPath);
       void loadPath(initialPath);
     }
+    return () => { requestVersion.current++; };
   }, [initialPath, loadPath]);
 
   async function load(event: React.FormEvent) {
     event.preventDefault();
-    await loadPath(path);
+    if (!busy && !dirty) await loadPath(path);
   }
 
   async function save() {
+    if (!dirty || busy || loadedPath !== path) return;
+    const version = ++requestVersion.current;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const outcome = await runOp({ op: "saveConfig", path, text });
-      if (outcome.outcome === "configSaved") {
+      const outcome = await runOp({ op: "saveConfig", path: loadedPath, text });
+      if (version !== requestVersion.current) return;
+      if (outcome.outcome === "configSaved" && outcome.path === loadedPath) {
         setLoadedText(text);
         setSummary(outcome.summary);
         setNotice(
@@ -81,9 +97,9 @@ export function EditConfigView({
         onSaved?.();
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      if (version === requestVersion.current) setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
-      setBusy(false);
+      if (version === requestVersion.current) setBusy(false);
     }
   }
 
@@ -95,12 +111,17 @@ export function EditConfigView({
             label="OpenSSL config"
             hint="Opened as text and saved exactly as you leave it."
             value={path}
-            onChange={setPath}
+            onChange={(next) => {
+              if (dirty || busy) return;
+              setPath(next);
+              setLoadedText(null);
+              setSummary(null);
+            }}
             placeholder="request.cnf"
             filters={[{ name: "OpenSSL config", extensions: ["cnf", "conf", "cfg"] }]}
           />
           <div className="actions">
-            <SubmitButton busy={busy} label="Load" disabled={!path} />
+            <SubmitButton busy={busy} label="Load" disabled={!path || dirty} />
           </div>
         </form>
       ) : path ? (
@@ -110,7 +131,7 @@ export function EditConfigView({
           </span>
           <div className="wb-inline-actions">
             <CopyButton text={path} label="Copy path" />
-            <button type="button" className="ghost" onClick={() => void loadPath(path)} disabled={busy}>
+            <button type="button" className="ghost" onClick={() => void loadPath(path)} disabled={busy || dirty}>
               Reload
             </button>
           </div>
@@ -125,6 +146,7 @@ export function EditConfigView({
         >
           <textarea
             className="code-editor"
+            disabled={busy}
             value={text}
             spellCheck={false}
             onChange={(event) => setText(event.target.value)}
@@ -138,7 +160,7 @@ export function EditConfigView({
               type="button"
               className="ghost"
               onClick={() => setText(loadedText)}
-              disabled={!dirty}
+              disabled={busy || !dirty}
             >
               Revert
             </button>

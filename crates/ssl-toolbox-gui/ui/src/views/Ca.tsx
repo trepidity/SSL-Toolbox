@@ -4,6 +4,7 @@ import { loadSession, runOp } from "../lib/api";
 import type { CaRequestRecord, CertProfile } from "../lib/types";
 import { COLLECT_FORMATS } from "../lib/types";
 import { useOp } from "../lib/useOp";
+import { certificateDestination } from "../lib/workbenchNav";
 
 /**
  * CA operations reach the network with the credentials resolved by
@@ -186,7 +187,7 @@ export function CaSubmitView({
         ) : null}
         {op.outcome?.outcome === "caCsrSubmitted" ? (
           <Banner
-            tone="ok"
+            tone={op.outcome.warnings.length ? "warn" : "ok"}
             title="CSR submitted"
             aside={<CopyButton text={op.outcome.requestId} label="Copy ID" />}
           >
@@ -196,9 +197,10 @@ export function CaSubmitView({
                 {" "}
                 saved to <code>{op.outcome.path}</code>
               </>
-            ) : (
+            ) : op.outcome.warnings.length === 0 ? (
               " — saved here and available on the Collect screen."
-            )}
+            ) : null}
+            {op.outcome.warnings.map((warning) => <div key={warning}>{warning}</div>)}
           </Banner>
         ) : null}
         {!op.error && !op.outcome && !profileError ? (
@@ -237,6 +239,13 @@ export function CaCollectView({
       });
   }, [op.outcome]);
 
+  function changeRequest(id: string) {
+    const order = past.find((record) => record.request_id === id);
+    setRequestId(id);
+    setOut(certificateDestination(order?.csr_path ?? ""));
+    op.reset();
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const result = await op.run({ op: "caCollectCert", requestId, out, format });
@@ -254,7 +263,8 @@ export function CaCollectView({
             >
               <select
                 value={past.some((record) => record.request_id === requestId) ? requestId : ""}
-                onChange={(event) => setRequestId(event.target.value)}
+                disabled={op.busy}
+                onChange={(event) => changeRequest(event.target.value)}
               >
                 <option value="">Choose a past request…</option>
                 {past.map((record) => (
@@ -273,7 +283,8 @@ export function CaCollectView({
               type="text"
               value={requestId}
               spellCheck={false}
-              onChange={(e) => setRequestId(e.target.value)}
+              disabled={op.busy}
+              onChange={(event) => changeRequest(event.target.value)}
             />
           </Field>
 

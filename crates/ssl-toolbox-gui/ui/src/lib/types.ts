@@ -313,6 +313,7 @@ export interface KeysetRecord {
   stem: string;
   directory: string;
   commonName: string;
+  hasCommonName: boolean;
   sans: string[];
   issuer: string | null;
   serialNumber: string | null;
@@ -323,7 +324,8 @@ export interface KeysetRecord {
   status: KeysetStatus;
   artifacts: KeysetArtifacts;
   caRequest: CaRequestRecord | null;
-  linkedEndpoint: string | null;
+  linkedEndpoint: Pick<EndpointVerification, "host" | "port" | "protocol"> | null;
+  metadataErrors: string[];
 }
 
 export interface ConfigRecord {
@@ -603,14 +605,14 @@ export type OpOutcome =
   | { outcome: "configWritten"; path: string }
   | { outcome: "configLoaded"; path: string; text: string; summary: ConfigSummary }
   | { outcome: "configSaved"; path: string; backup: string | null; summary: ConfigSummary }
-  | { outcome: "certInspected"; path: string; chain: CertDetails[] }
+  | { outcome: "certInspected"; path: string; chain: CertDetails[]; leafIndex: number }
   | { outcome: "csrInspected"; path: string; commonName: string; sans: string[]; pem: string }
   | { outcome: "pfxInspected"; path: string; details: PfxDetails }
   | ({ outcome: "endpointVerified" } & EndpointVerification)
   | { outcome: "formatConverted"; output: string; format: string }
   | { outcome: "formatIdentified"; path: string; format: CertFormat; description: string }
   | { outcome: "caProfilesListed"; provider: string; profiles: CertProfile[] }
-  | { outcome: "caCsrSubmitted"; requestId: string; path: string | null }
+  | { outcome: "caCsrSubmitted"; requestId: string; path: string | null; warnings: string[] }
   | { outcome: "caRequestsListed"; requests: CaRequestRecord[] }
   | {
       outcome: "caCertificatesFound";

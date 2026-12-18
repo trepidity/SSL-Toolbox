@@ -39,6 +39,23 @@ fn flatten(error: anyhow::Error) -> String {
     error.to_string()
 }
 
+#[tauri::command]
+fn preview_target(
+    protocol: endpoint::EndpointProtocol,
+    host: String,
+    port: Option<u16>,
+) -> Option<(String, u16)> {
+    let default = protocol.default_port();
+    let (host, port) = endpoint::normalize_target(&host, port.unwrap_or(default), default).ok()?;
+    let valid_host = host.parse::<std::net::IpAddr>().is_ok()
+        || (!host.is_empty()
+            && !host.starts_with('-')
+            && host
+                .chars()
+                .all(|ch| ch.is_alphanumeric() || ".-_".contains(ch)));
+    (valid_host && port != 0).then_some((host, port))
+}
+
 /// Run one toolbox operation.
 ///
 /// This is the GUI's only route to functionality — mirroring the CLI, which has
@@ -49,7 +66,7 @@ async fn run_op(request: OpRequest) -> CmdResult<OpOutcome> {
     // runtime so a slow TLS scan cannot stall the IPC thread and freeze the UI.
     tauri::async_runtime::spawn_blocking(move || {
         let include_network_cause = matches!(request, OpRequest::VerifyEndpoint { .. });
-        let result = ssl_toolbox_ops::run(request).map_err(|error| {
+        let result = ssl_toolbox_ops::ops::run_workspace(request).map_err(|error| {
             if include_network_cause {
                 format!("{error:#}")
             } else {
@@ -75,10 +92,12 @@ fn record_job(job: JobRecord) {
         return;
     }
 
-    let mut state = settings::load_state();
-    apply_job_to_workflow(&mut state.workflow, &job);
-    push_recent_job(&mut state.recent_jobs, job);
-    let _ = settings::save_state(&state);
+    if let Err(error) = settings::update_state(|state| {
+        apply_job_to_workflow(&mut state.workflow, &job);
+        push_recent_job(&mut state.recent_jobs, job);
+    }) {
+        eprintln!("Could not save job history: {error:#}");
+    }
 }
 
 #[derive(Serialize)]
@@ -162,11 +181,8 @@ fn build_workbench(
     let resolved = resolve_workspace_root(explicit_root.or(state.workspace_root.as_deref()))
         .ok_or_else(|| "Could not determine a directory to scan".to_string())?;
     let audits = settings::load_validation_log();
-    Ok(WorkbenchInventory::scan_with_imports(
-        &resolved,
-        &state.imported_files,
-        &state.ca_requests,
-        &audits,
+    Ok(WorkbenchInventory::scan_workspace(
+        &resolved, state, &audits,
     ))
 }
 
@@ -177,19 +193,20 @@ async fn load_workbench(
     persist: Option<bool>,
 ) -> CmdResult<WorkbenchInventory> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut state = settings::load_state();
         let requested = root
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string);
 
-        if persist.unwrap_or(false)
+        let state = if persist.unwrap_or(false)
             && let Some(ref chosen) = requested
         {
-            state.workspace_root = Some(chosen.clone());
-            let _ = settings::save_state(&state);
-        }
+            settings::update_state(|state| state.workspace_root = Some(chosen.clone()))
+                .map_err(flatten)?
+        } else {
+            settings::read_state().map_err(flatten)?
+        };
 
         build_workbench(&state, requested.as_deref())
     })
@@ -201,19 +218,20 @@ async fn load_workbench(
 #[tauri::command]
 async fn import_workbench_files(paths: Vec<String>) -> CmdResult<WorkbenchInventory> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut state = settings::load_state();
-        for path in paths {
-            let trimmed = path.trim();
-            if !trimmed.is_empty()
-                && !state
-                    .imported_files
-                    .iter()
-                    .any(|existing| existing == trimmed)
-            {
-                state.imported_files.push(trimmed.to_string());
+        let state = settings::update_state(|state| {
+            for path in paths {
+                let trimmed = path.trim();
+                if !trimmed.is_empty()
+                    && !state
+                        .imported_files
+                        .iter()
+                        .any(|existing| existing == trimmed)
+                {
+                    state.imported_files.push(trimmed.to_string());
+                }
             }
-        }
-        let _ = settings::save_state(&state);
+        })
+        .map_err(flatten)?;
         build_workbench(&state, None)
     })
     .await
@@ -224,11 +242,12 @@ async fn import_workbench_files(paths: Vec<String>) -> CmdResult<WorkbenchInvent
 #[tauri::command]
 async fn remove_imported_files(paths: Vec<String>) -> CmdResult<WorkbenchInventory> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut state = settings::load_state();
-        state
-            .imported_files
-            .retain(|existing| !paths.iter().any(|target| target == existing));
-        let _ = settings::save_state(&state);
+        let state = settings::update_state(|state| {
+            state
+                .imported_files
+                .retain(|existing| !paths.iter().any(|target| target == existing));
+        })
+        .map_err(flatten)?;
         build_workbench(&state, None)
     })
     .await
@@ -281,6 +300,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             run_op,
+            preview_target,
             list_actions,
             load_session,
             load_workbench,

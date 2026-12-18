@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, anyhow};
 use openssl::asn1::Asn1Object;
 use openssl::nid::Nid;
-use openssl::pkey::PKey;
+use openssl::pkey::{PKey, Public};
 use openssl::rsa::Rsa;
 use openssl::stack::Stack;
 use openssl::symm::Cipher;
@@ -11,13 +11,18 @@ use std::fs;
 use std::net::IpAddr;
 
 #[derive(Debug, Clone)]
-struct RequestConfig {
-    subject_fields: Vec<(String, String)>,
-    san_fields: Vec<(String, String)>,
+pub(crate) struct RequestConfig {
+    pub subject_fields: Vec<(String, String)>,
+    pub san_fields: Vec<(String, String)>,
 }
 
 /// Generate an encrypted private key.
 pub fn generate_private_key(key_file: &str, password: &str) -> Result<()> {
+    let (_, encrypted_key) = new_key(password)?;
+    crate::write_new_artifact(key_file, &encrypted_key)
+}
+
+fn new_key(password: &str) -> Result<(PKey<openssl::pkey::Private>, Vec<u8>)> {
     let rsa = Rsa::generate(2048).context("Failed to generate RSA key")?;
     let pkey = PKey::from_rsa(rsa).context("Failed to create PKey from RSA")?;
 
@@ -25,8 +30,7 @@ pub fn generate_private_key(key_file: &str, password: &str) -> Result<()> {
     let encrypted_key = pkey
         .private_key_to_pem_pkcs8_passphrase(cipher, password.as_bytes())
         .context("Failed to encrypt private key")?;
-    fs::write(key_file, encrypted_key).context("Failed to write key file")?;
-    Ok(())
+    Ok((pkey, encrypted_key))
 }
 
 /// Generate a CSR from an OpenSSL config file and an existing private key.
@@ -38,13 +42,18 @@ pub fn generate_csr(
 ) -> Result<()> {
     let key_pem = fs::read(key_file).context("Failed to read key file")?;
     let pkey = load_private_key(&key_pem, key_password)?;
+    let csr_pem = signed_request(conf_file, &pkey)?;
+    crate::write_new_artifact(csr_file, &csr_pem)
+}
 
+fn signed_request(conf_file: &str, pkey: &PKey<openssl::pkey::Private>) -> Result<Vec<u8>> {
     let mut builder = X509ReqBuilder::new().context("Failed to create X509ReqBuilder")?;
     builder
-        .set_pubkey(&pkey)
+        .set_pubkey(pkey)
         .context("Failed to set pubkey in CSR")?;
 
-    let request_config = load_request_config(conf_file)?;
+    let text = fs::read_to_string(conf_file).context("Failed to read openssl.conf")?;
+    let request_config = crate::config::request_config(&text)?;
     let subject_name = build_subject_name(&request_config.subject_fields)?;
     builder
         .set_subject_name(&subject_name)
@@ -53,16 +62,13 @@ pub fn generate_csr(
     add_san_extension(&mut builder, &request_config.san_fields)?;
 
     builder
-        .sign(&pkey, openssl::hash::MessageDigest::sha256())
+        .sign(pkey, openssl::hash::MessageDigest::sha256())
         .context("Failed to sign CSR")?;
 
-    let csr_pem = builder
+    builder
         .build()
         .to_pem()
-        .context("Failed to generate CSR PEM")?;
-    fs::write(csr_file, csr_pem).context("Failed to write CSR file")?;
-
-    Ok(())
+        .context("Failed to generate CSR PEM")
 }
 
 /// Generate a private key and CSR from an OpenSSL config file.
@@ -72,8 +78,50 @@ pub fn generate_key_and_csr(
     csr_file: &str,
     password: &str,
 ) -> Result<()> {
-    generate_private_key(key_file, password)?;
-    generate_csr(conf_file, key_file, csr_file, Some(password))
+    if crate::new_artifact_path(key_file)? == crate::new_artifact_path(csr_file)? {
+        anyhow::bail!("The key and CSR require different output files");
+    }
+    let (pkey, encrypted_key) = new_key(password)?;
+    let csr_pem = signed_request(conf_file, &pkey)?;
+    crate::write_new_artifact(key_file, &encrypted_key)?;
+    crate::write_new_artifact(csr_file, &csr_pem)
+        .with_context(|| format!("Key created at {key_file}, but CSR creation failed"))
+}
+
+pub fn validated_submission(input: &str) -> Result<(String, String, String)> {
+    let pem = input.trim();
+    let body = ["CERTIFICATE REQUEST", "NEW CERTIFICATE REQUEST"]
+        .into_iter()
+        .find_map(|label| {
+            pem.strip_prefix(&format!("-----BEGIN {label}-----"))?
+                .strip_suffix(&format!("-----END {label}-----"))
+        })
+        .context("Expected exactly one PEM certificate request")?;
+    if body.contains("-----") {
+        anyhow::bail!("Expected only one CSR, not a PEM bundle");
+    }
+    let request = X509Req::from_pem(pem.as_bytes()).context("Invalid PEM certificate request")?;
+    let key = request.public_key()?;
+    if !request.verify(&key)? {
+        anyhow::bail!("Invalid CSR signature");
+    }
+    let canonical = String::from_utf8(request.to_pem()?)?;
+    let encoded = canonical
+        .lines()
+        .filter(|line| !line.starts_with("-----"))
+        .collect::<String>();
+    if !body
+        .split_whitespace()
+        .flat_map(str::chars)
+        .eq(encoded.chars())
+    {
+        anyhow::bail!("Unexpected data inside CSR");
+    }
+    Ok((
+        canonical,
+        common_name(&request),
+        crate::x509_utils::spki_sha256_hex(&key)?,
+    ))
 }
 
 /// Extract CN and SANs from a CSR file (PEM or DER).
@@ -82,11 +130,15 @@ pub fn extract_csr_details(csr_file: &str) -> Result<(String, Vec<String>)> {
     extract_csr_details_from_bytes(&input_bytes)
 }
 
+fn parse_csr(input_bytes: &[u8]) -> Result<X509Req> {
+    X509Req::from_pem(input_bytes)
+        .or_else(|_| X509Req::from_der(input_bytes))
+        .context("Failed to parse CSR")
+}
+
 /// SHA-256 SPKI fingerprint of a CSR in PEM or DER bytes.
 pub fn spki_sha256_from_csr_bytes(input_bytes: &[u8]) -> Result<String> {
-    let req = X509Req::from_pem(input_bytes)
-        .or_else(|_| X509Req::from_der(input_bytes))
-        .context("Failed to parse CSR")?;
+    let req = parse_csr(input_bytes)?;
     let pkey = req.public_key().context("Failed to read CSR public key")?;
     crate::x509_utils::spki_sha256_hex(&pkey)
 }
@@ -97,9 +149,10 @@ pub fn spki_sha256_from_csr_bytes(input_bytes: &[u8]) -> Result<String> {
 /// was loaded from a DER file or pasted without its armour — the operator needs
 /// something they can hand to a CA, not the bytes they happened to supply.
 pub fn csr_to_pem_text(input_bytes: &[u8]) -> Result<String> {
-    let req = X509Req::from_pem(input_bytes)
-        .or_else(|_| X509Req::from_der(input_bytes))
-        .context("Failed to parse CSR")?;
+    pem_text(&parse_csr(input_bytes)?)
+}
+
+fn pem_text(req: &X509Req) -> Result<String> {
     let pem = req.to_pem().context("Failed to re-encode the CSR as PEM")?;
     String::from_utf8(pem).context("CSR PEM was not valid UTF-8")
 }
@@ -110,19 +163,32 @@ pub fn csr_to_pem_text(input_bytes: &[u8]) -> Result<String> {
 /// app takes the same parsing path as one read from disk — two parsers would be
 /// two sets of behaviour to keep in agreement.
 pub fn extract_csr_details_from_bytes(input_bytes: &[u8]) -> Result<(String, Vec<String>)> {
-    let req = X509Req::from_pem(input_bytes)
-        .or_else(|_| X509Req::from_der(input_bytes))
-        .context("Failed to parse CSR")?;
+    let (name, sans, _) = csr_details(&parse_csr(input_bytes)?)?;
+    Ok((name, sans))
+}
 
-    let subject = req.subject_name();
+pub fn csr_details_and_pem(input_bytes: &[u8]) -> Result<(String, Vec<String>, String)> {
+    let request = parse_csr(input_bytes)?;
+    let (name, sans, _) = csr_details(&request)?;
+    Ok((name, sans, pem_text(&request)?))
+}
 
-    let cn = subject
+pub fn csr_details_and_spki(input_bytes: &[u8]) -> Result<(String, Vec<String>, String)> {
+    let (name, sans, key) = csr_details(&parse_csr(input_bytes)?)?;
+    Ok((name, sans, crate::x509_utils::spki_sha256_hex(&key)?))
+}
+
+fn common_name(req: &X509Req) -> String {
+    req.subject_name()
         .entries()
         .find(|entry| entry.object().nid() == Nid::COMMONNAME)
         .and_then(|entry| entry.data().as_utf8().ok())
         .map(|s| s.to_string())
-        .unwrap_or_else(|| "N/A".to_string());
+        .unwrap_or_else(|| "N/A".to_string())
+}
 
+fn csr_details(req: &X509Req) -> Result<(String, Vec<String>, PKey<Public>)> {
+    let cn = common_name(req);
     let mut san_list = Vec::new();
 
     // Use a temporary certificate to extract SANs via high-level API
@@ -159,7 +225,7 @@ pub fn extract_csr_details_from_bytes(input_bytes: &[u8]) -> Result<(String, Vec
         }
     }
 
-    Ok((cn, san_list))
+    Ok((cn, san_list, pkey))
 }
 
 fn load_private_key(
@@ -200,41 +266,6 @@ pub(crate) fn load_private_key_with_message(
         .context("Failed to decrypt private key")
 }
 
-fn load_request_config(conf_file: &str) -> Result<RequestConfig> {
-    let conf_content = fs::read_to_string(conf_file).context("Failed to read openssl.conf")?;
-
-    let mut subject_fields = Vec::new();
-    let mut san_fields = Vec::new();
-    let mut current_section = String::new();
-
-    for line in conf_content.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-
-        if line.starts_with('[') && line.ends_with(']') {
-            current_section = line[1..line.len() - 1].trim().to_string();
-            continue;
-        }
-
-        if let Some((k, v)) = line.split_once('=') {
-            let k = k.trim();
-            let v = v.trim();
-            if current_section == "req_distinguished_name" {
-                subject_fields.push((k.to_string(), v.to_string()));
-            } else if current_section == "alt_names" {
-                san_fields.push((k.to_string(), v.to_string()));
-            }
-        }
-    }
-
-    Ok(RequestConfig {
-        subject_fields,
-        san_fields,
-    })
-}
-
 fn build_subject_name(subject_fields: &[(String, String)]) -> Result<X509Name> {
     let mut name_builder = X509NameBuilder::new()?;
     for (name, value) in subject_fields {
@@ -250,9 +281,10 @@ fn build_subject_name(subject_fields: &[(String, String)]) -> Result<X509Name> {
                 .map(|obj| obj.nid())
                 .unwrap_or(Nid::UNDEF),
         };
-        if nid != Nid::UNDEF {
-            name_builder.append_entry_by_nid(nid, value)?;
+        if nid == Nid::UNDEF {
+            anyhow::bail!("Unsupported subject attribute: {name}");
         }
+        name_builder.append_entry_by_nid(nid, value)?;
     }
 
     Ok(name_builder.build())
@@ -266,15 +298,19 @@ fn add_san_extension(builder: &mut X509ReqBuilder, san_fields: &[(String, String
     let mut san_builder = SubjectAlternativeName::new();
 
     for (name, value) in san_fields {
-        if name.starts_with("DNS") {
-            san_builder.dns(value);
-        } else if name.starts_with("IP") {
-            san_builder.ip(value);
-        } else if name.starts_with("email") {
-            san_builder.email(value);
-        } else if name.starts_with("URI") {
-            san_builder.uri(value);
-        }
+        match name
+            .split('.')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "dns" => san_builder.dns(value),
+            "ip" => san_builder.ip(value),
+            "email" => san_builder.email(value),
+            "uri" => san_builder.uri(value),
+            _ => anyhow::bail!("Unsupported SAN type for CSR generation: {name}"),
+        };
     }
 
     let ctx = builder.x509v3_context(None);

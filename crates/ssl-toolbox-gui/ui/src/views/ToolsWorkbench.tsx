@@ -1,4 +1,4 @@
-import type { EndpointProtocol } from "../lib/types";
+import type { EndpointProtocol, EndpointVerification } from "../lib/types";
 import type { InspectTab, WorkbenchNavTarget } from "../lib/workbenchNav";
 import { ConvertView, IdentifyView } from "./Bundle";
 import { InspectCertView, InspectCsrView, InspectPfxView } from "./Inspect";
@@ -23,12 +23,14 @@ export function HostVerifyWorkbench({
   protocol,
   onProtocolChange,
   initialHost = "",
+  initialPort,
   onVerified,
 }: {
   protocol: EndpointProtocol;
   onProtocolChange: (protocol: EndpointProtocol) => void;
   initialHost?: string;
-  onVerified: () => void;
+  initialPort?: number;
+  onVerified: (result: EndpointVerification) => void;
 }) {
   return (
     <div className="wb-single">
@@ -54,9 +56,10 @@ export function HostVerifyWorkbench({
 
       <div className="wb-col-body-fill">
         <VerifyView
-          key={`${protocol}-${initialHost}`}
+          key={`${protocol}-${initialHost}-${initialPort}`}
           protocol={protocol}
           initialHost={initialHost}
+          initialPort={initialPort}
           onVerified={onVerified}
         />
       </div>

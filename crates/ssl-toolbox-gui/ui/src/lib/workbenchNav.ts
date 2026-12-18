@@ -30,11 +30,21 @@ export interface WorkbenchNavTarget {
   outPath?: string;
   requestId?: string;
   host?: string;
+  port?: number;
   commonName?: string;
 }
 
 export function shellQuote(value: string): string {
-  if (!value) return '""';
   if (/^[A-Za-z0-9_./:-]+$/.test(value)) return value;
-  return `"${value.replace(/"/g, '\\"')}"`;
+  if (/^Win/i.test(navigator.platform)) return `'${value.replace(/['‘’‚‛]/g, "$&$&")}'`;
+  return `'${value.replace(/'/g, `'"'"'`)}'`;
+}
+
+export function certificateDestination(csrPath: string): string {
+  return csrPath ? `${csrPath.replace(/(?:\.csr(?:\.pem)?|\.pem)$/i, "")}.crt` : "";
+}
+
+export function verifyCommand(protocol: EndpointProtocol, host: string, port: number): string {
+  const subcommand = protocol === "sqlServer" ? "verify-sql-server" : `verify-${protocol}`;
+  return `ssl-toolbox ${subcommand} --host ${shellQuote(host)} --port ${port}`;
 }

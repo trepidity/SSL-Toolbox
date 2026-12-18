@@ -10,12 +10,18 @@ import { EditConfigView } from "./ConfigEdit";
 export function ConfigsWorkbench({
   inventory,
   initialPath = "",
+  dirtyPath,
+  onDirtyChange,
+  mayLeave,
   onSaved,
   onImportFiles,
   onNavigate,
 }: {
   inventory: WorkbenchInventory | null;
   initialPath?: string;
+  dirtyPath: string;
+  onDirtyChange: (path: string) => void;
+  mayLeave: () => boolean;
   onSaved: () => void;
   onImportFiles: () => void;
   onNavigate: (target: WorkbenchNavTarget) => void;
@@ -36,11 +42,13 @@ export function ConfigsWorkbench({
     );
   }, [configs, findText]);
 
-  const activePath = useMemo(() => {
-    if (selectedPath) return selectedPath;
-    if (initialPath) return initialPath;
-    return filtered[0]?.path ?? "";
-  }, [selectedPath, initialPath, filtered]);
+  const activePath = dirtyPath || selectedPath || configs[0]?.path || "";
+
+  function selectPath(path: string) {
+    if (path !== activePath && !mayLeave()) return false;
+    setSelectedPath(path);
+    return true;
+  }
 
   const activeRecord: ConfigRecord | null = useMemo(
     () => configs.find((cfg) => cfg.path === activePath) ?? null,
@@ -114,11 +122,11 @@ export function ConfigsWorkbench({
                     key={cfg.path}
                     type="button"
                     className={isSel ? "wb-list-item is-selected" : "wb-list-item"}
-                    onClick={() => setSelectedPath(cfg.path)}
+                    onClick={() => selectPath(cfg.path)}
                     onContextMenu={(event) => {
                       event.preventDefault();
                       event.stopPropagation();
-                      setSelectedPath(cfg.path);
+                      if (!selectPath(cfg.path)) return;
                       setContextMenu({
                         x: event.clientX,
                         y: event.clientY,
@@ -207,7 +215,7 @@ export function ConfigsWorkbench({
               ) : null}
             </div>
             <div className="wb-col-body-fill">
-              <EditConfigView initialPath={activePath} embedded onSaved={onSaved} />
+              <EditConfigView key={activePath} initialPath={activePath} embedded onSaved={onSaved} onDirtyChange={onDirtyChange} />
             </div>
           </section>
         }

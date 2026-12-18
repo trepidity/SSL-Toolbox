@@ -6,7 +6,7 @@
 //! certificate (an interim key under EPV-ADR-013). The server either offers
 //! only the classical X25519 group, which makes the endpoint at risk, or its
 //! OpenSSL defaults (hybrid ML-KEM), which leave it interim. `--no-verify`
-//! keeps certificate validation out of it.
+//! skips the trust check, not hostname or expiry checks.
 
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -23,6 +23,7 @@ use openssl::nid::Nid;
 use openssl::pkey::PKey;
 use openssl::rsa::Rsa;
 use openssl::ssl::{Ssl, SslContext, SslMethod};
+use openssl::x509::extension::SubjectAlternativeName;
 use openssl::x509::{X509, X509NameBuilder};
 
 const BINARY: &str = env!("CARGO_BIN_EXE_ssl-toolbox");
@@ -40,8 +41,6 @@ impl TestServer {
     fn start(groups: Option<&str>) -> Self {
         let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
         let mut name = X509NameBuilder::new().unwrap();
-        // The loopback address the tests connect to: `--no-verify` still checks the
-        // hostname (EPV-ADR-030), so the CN must match it.
         name.append_entry_by_nid(Nid::COMMONNAME, HOST).unwrap();
         let name = name.build();
         let mut serial = BigNum::new().unwrap();
@@ -57,6 +56,12 @@ impl TestServer {
             .unwrap();
         cert.set_not_after(Asn1Time::days_from_now(1).unwrap().as_ref())
             .unwrap();
+        // WFL-PLAN-001: match the IP so a hostname failure cannot mask a wrong --fail-on exit.
+        let san = SubjectAlternativeName::new()
+            .ip(HOST)
+            .build(&cert.x509v3_context(None, None))
+            .unwrap();
+        cert.append_extension(san).unwrap();
         cert.sign(&key, MessageDigest::sha256()).unwrap();
         let cert = cert.build();
 

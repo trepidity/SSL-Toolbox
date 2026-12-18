@@ -17,7 +17,14 @@ use crate::{ConfigInputs, ConfigSummary, SanKind, SanName};
 /// section `[dn]` is perfectly valid OpenSSL — reading only the conventional
 /// names would report "no common name" on a file that plainly has one.
 pub fn summarize_conf(text: &str, base_dir: Option<&Path>) -> ConfigSummary {
-    let parsed = parse_config(text, base_dir);
+    summarize(parse_config(text, base_dir, true))
+}
+
+pub fn summarize_workspace_conf(text: &str) -> ConfigSummary {
+    summarize(parse_config(text, None, false))
+}
+
+fn summarize(parsed: ParsedConfig) -> ConfigSummary {
     let mut summary = ConfigSummary {
         sections: parsed.named_sections(),
         warnings: parsed.warnings.clone(),
@@ -26,15 +33,9 @@ pub fn summarize_conf(text: &str, base_dir: Option<&Path>) -> ConfigSummary {
 
     let req = parsed.section("req");
 
-    let dn_name = req
-        .and_then(|s| s.get("distinguished_name"))
-        .unwrap_or("req_distinguished_name")
-        .to_string();
-    let ext_name = req
-        .and_then(|s| s.get("req_extensions"))
-        .map(str::to_string);
+    let (dn_name, ext_name, san_ref) = parsed.request_sections();
 
-    if let Some(dn) = parsed.section(&dn_name) {
+    if let Some(dn) = parsed.section(dn_name) {
         summary.common_name = dn.dn_attribute(&["cn", "commonname"]);
         summary.country = dn.dn_attribute(&["c", "countryname"]);
         summary.state = dn.dn_attribute(&["st", "stateorprovincename"]);
@@ -49,17 +50,29 @@ pub fn summarize_conf(text: &str, base_dir: Option<&Path>) -> ConfigSummary {
         .and_then(|bits| bits.parse::<u32>().ok());
 
     // The SAN section is named by whichever extension section is in force.
-    let ext_section = ext_name.as_deref().and_then(|name| parsed.section(name));
+    let ext_section = ext_name.and_then(|name| parsed.section(name));
     if let Some(ext) = ext_section {
         summary.extended_key_usage = ext.get("extendedKeyUsage").map(str::to_string);
     }
-    let san_name = ext_section
-        .and_then(|s| s.get("subjectAltName"))
-        .and_then(|value| value.strip_prefix('@'))
-        .unwrap_or("alt_names")
-        .to_string();
-
-    let san_section = parsed.section(&san_name);
+    let san_name = match (ext_name, ext_section, san_ref) {
+        (Some(name), None, _) => {
+            summary
+                .warnings
+                .push(format!("Missing request extensions section [{name}]"));
+            None
+        }
+        (_, _, Some(value)) => match value.strip_prefix('@') {
+            Some(name) => Some(name),
+            None => {
+                summary
+                    .warnings
+                    .push("Use a named subjectAltName section for CSR generation".into());
+                None
+            }
+        },
+        _ => Some("alt_names"),
+    };
+    let san_section = san_name.and_then(|name| parsed.section(name));
     // Keys in `[alt_names]` that are not a SAN type at all — a typo like `DSN.1`
     // silently contributes nothing to the certificate, so it is called out.
     let mut unknown_sans: Vec<String> = Vec::new();
@@ -105,8 +118,9 @@ pub fn summarize_conf(text: &str, base_dir: Option<&Path>) -> ConfigSummary {
     }
 
     // Warnings: everything an operator would want flagged before signing.
-    let mut modelled = vec!["req".to_string(), dn_name, san_name.clone()];
-    modelled.extend(ext_name);
+    let mut modelled = vec!["req".to_string(), dn_name.to_string()];
+    modelled.extend(san_name.map(str::to_owned));
+    modelled.extend(ext_name.map(str::to_owned));
     modelled.extend(dir_sections);
 
     let unmodelled: Vec<&str> = parsed
@@ -141,7 +155,9 @@ pub fn summarize_conf(text: &str, base_dir: Option<&Path>) -> ConfigSummary {
         Some(_) => {}
     }
 
-    if san_section.is_none() {
+    if let Some(san_name) = san_name
+        && san_section.is_none()
+    {
         summary.warnings.push(format!(
             "No [{san_name}] section — the request will carry no subject alternative names."
         ));
@@ -233,9 +249,22 @@ const MAX_INCLUDE_DEPTH: usize = 8;
 struct ParsedConfig {
     sections: Vec<IniSection>,
     warnings: Vec<String>,
+    allow_environment: bool,
 }
 
 impl ParsedConfig {
+    fn request_sections(&self) -> (&str, Option<&str>, Option<&str>) {
+        let req = self.section("req");
+        let dn = req
+            .and_then(|section| section.get("distinguished_name"))
+            .unwrap_or("req_distinguished_name");
+        let extensions = req.and_then(|section| section.get("req_extensions"));
+        let san = extensions
+            .and_then(|name| self.section(name))
+            .and_then(|section| section.get("subjectAltName"));
+        (dn, extensions, san)
+    }
+
     fn section(&self, name: &str) -> Option<&IniSection> {
         self.sections.iter().find(|s| s.name == name)
     }
@@ -276,8 +305,9 @@ impl ParsedConfig {
 ///
 /// `base_dir` is where relative `.include` paths resolve from — the directory of
 /// the file being read. `None` disables includes.
-fn parse_config(text: &str, base_dir: Option<&Path>) -> ParsedConfig {
+fn parse_config(text: &str, base_dir: Option<&Path>, allow_environment: bool) -> ParsedConfig {
     let mut parsed = ParsedConfig {
+        allow_environment,
         sections: vec![IniSection {
             name: DEFAULT_SECTION.to_string(),
             entries: Vec::new(),
@@ -286,6 +316,72 @@ fn parse_config(text: &str, base_dir: Option<&Path>) -> ParsedConfig {
     };
     parse_into(text, base_dir, 0, &mut parsed);
     parsed
+}
+
+pub(crate) fn request_config(text: &str) -> Result<crate::key_csr::RequestConfig> {
+    let parsed = parse_config(text, None, false);
+    if let Some(warning) = parsed.warnings.first() {
+        anyhow::bail!("Cannot safely generate CSR: {warning}");
+    }
+    let (dn_name, extensions, san_ref) = parsed.request_sections();
+    if let Some(name) = extensions
+        && parsed.section(name).is_none()
+    {
+        anyhow::bail!("Missing request extensions section [{name}]");
+    }
+    let dn = parsed
+        .section(dn_name)
+        .with_context(|| format!("Missing subject section [{dn_name}]"))?;
+    let mut subject_fields = Vec::new();
+    for (key, value) in effective_entries(dn) {
+        let name = key
+            .split_once('.')
+            .filter(|(prefix, _)| {
+                !prefix.is_empty() && prefix.bytes().all(|byte| byte.is_ascii_digit())
+            })
+            .map_or(key.as_str(), |(_, name)| name);
+        if !value.is_empty() {
+            subject_fields.push((name.to_owned(), value));
+        }
+    }
+    if subject_fields.is_empty() {
+        anyhow::bail!("Empty subject section [{dn_name}]");
+    }
+    let san_fields = match san_ref {
+        Some(value) => {
+            let name = value
+                .strip_prefix('@')
+                .context("Use a named subjectAltName section for CSR generation")?;
+            let section = parsed
+                .section(name)
+                .with_context(|| format!("Missing SAN section [{name}]"))?;
+            if section.entries.is_empty() {
+                anyhow::bail!("Empty SAN section [{name}]");
+            }
+            effective_entries(section)
+        }
+        None => parsed
+            .section("alt_names")
+            .map(effective_entries)
+            .unwrap_or_default(),
+    };
+    Ok(crate::key_csr::RequestConfig {
+        subject_fields,
+        san_fields,
+    })
+}
+
+fn effective_entries(section: &IniSection) -> Vec<(String, String)> {
+    let mut seen = std::collections::HashSet::new();
+    let mut entries: Vec<_> = section
+        .entries
+        .iter()
+        .rev()
+        .filter(|(name, _)| seen.insert(name))
+        .cloned()
+        .collect();
+    entries.reverse();
+    entries
 }
 
 fn parse_into(text: &str, base_dir: Option<&Path>, depth: usize, out: &mut ParsedConfig) {
@@ -390,6 +486,12 @@ fn handle_directive(
                     base.join(candidate)
                 }
             };
+            if !path.is_file() {
+                out.warnings.push(format!(
+                    ".include {target:?} could not be read as a regular file."
+                ));
+                return;
+            }
             match fs::read_to_string(&path) {
                 Ok(included) => {
                     let nested_base = path.parent().map(Path::to_path_buf);
@@ -542,6 +644,11 @@ fn expand(
 
     // `$ENV::NAME` reaches the process environment rather than the file.
     if section.as_deref() == Some("ENV") {
+        if !out.allow_environment {
+            out.warnings
+                .push(format!("Environment variable {name} was not expanded."));
+            return format!("${{{token}}}");
+        }
         return match std::env::var(&name) {
             Ok(value) => value,
             Err(_) => {
@@ -684,7 +791,7 @@ pub fn generate_conf_from_inputs(inputs: &ConfigInputs, output_path: &str) -> Re
         }
     }
 
-    fs::write(output_path, config).context("Failed to write config file")?;
+    crate::write_new_artifact(output_path, config.as_bytes())?;
     Ok(())
 }
 
@@ -798,9 +905,7 @@ pub fn generate_conf_from_cert_or_csr(
             extract_sans_into(sans, &mut san_list);
         }
     } else {
-        let cert = X509::from_pem(&input_bytes)
-            .or_else(|_| X509::from_der(&input_bytes))
-            .context("Failed to parse certificate")?;
+        let (cert, _) = crate::x509_utils::split_cert_bundle(&input_bytes)?;
         subject = cert.subject_name().to_owned()?;
 
         if let Some(sans) = cert.subject_alt_names() {
@@ -827,6 +932,6 @@ pub fn generate_conf_from_cert_or_csr(
         }
     }
 
-    fs::write(output_conf, config)?;
+    crate::write_new_artifact(output_conf, config.as_bytes())?;
     Ok(())
 }

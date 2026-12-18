@@ -10,6 +10,27 @@ use std::fs;
 use crate::x509_utils::x509_to_cert_details;
 use crate::{CertDetails, PfxDetails, PrivateKeySummary};
 
+fn attach_chain(
+    builder: &mut openssl::pkcs12::Pkcs12Builder,
+    mut chain: Vec<X509>,
+    chain_file: Option<&str>,
+) -> Result<()> {
+    if chain.is_empty()
+        && let Some(path) = chain_file
+    {
+        let pem = fs::read(path).context("Failed to read chain file")?;
+        chain = X509::stack_from_pem(&pem).context("Failed to parse chain certificates")?;
+    }
+    if !chain.is_empty() {
+        let mut stack = Stack::new()?;
+        for certificate in chain {
+            stack.push(certificate)?;
+        }
+        builder.ca(stack);
+    }
+    Ok(())
+}
+
 /// Create a PFX/PKCS12 file from a private key, certificate, and optional chain.
 pub fn create_pfx(
     key_file: &str,
@@ -28,36 +49,11 @@ pub fn create_pfx(
         "Private key is encrypted but no password was provided",
     )?;
 
-    let all_certs = X509::stack_from_pem(&cert_pem).context("Failed to parse certificate file")?;
-
-    if all_certs.is_empty() {
-        return Err(anyhow::anyhow!("No certificates found in cert file"));
-    }
-
-    let cert = if all_certs.len() == 1 {
-        all_certs[0].clone()
-    } else {
-        all_certs[all_certs.len() - 1].clone()
-    };
+    let (cert, chain) = crate::x509_utils::split_cert_bundle(&cert_pem)?;
 
     let mut builder = Pkcs12::builder();
 
-    if all_certs.len() > 1 {
-        let mut chain_stack = Stack::new()?;
-        for cert in all_certs.iter().take(all_certs.len() - 1) {
-            chain_stack.push(cert.clone())?;
-        }
-        builder.ca(chain_stack);
-    } else if let Some(chain_path) = chain_file {
-        let chain_pem = fs::read(chain_path).context("Failed to read chain file")?;
-        let chain_vec =
-            X509::stack_from_pem(&chain_pem).context("Failed to parse chain certificates")?;
-        let mut chain_stack = Stack::new()?;
-        for c in chain_vec {
-            chain_stack.push(c)?;
-        }
-        builder.ca(chain_stack);
-    }
+    attach_chain(&mut builder, chain, chain_file)?;
 
     let pfx = builder
         .pkey(&pkey)
@@ -67,7 +63,7 @@ pub fn create_pfx(
         .context("Failed to build PKCS12/PFX")?;
 
     let pfx_der = pfx.to_der().context("Failed to generate PFX DER")?;
-    fs::write(pfx_file, pfx_der).context("Failed to write PFX file")?;
+    crate::write_new_artifact(pfx_file, &pfx_der)?;
 
     Ok(())
 }
@@ -182,7 +178,7 @@ pub fn create_pfx_legacy_3des(
         .context("Failed to build legacy PFX")?;
 
     let pfx_der = pfx.to_der().context("Failed to generate legacy PFX DER")?;
-    fs::write(output_file, pfx_der).context("Failed to write legacy PFX file")?;
+    crate::write_new_artifact(output_file, &pfx_der)?;
 
     Ok(())
 }
@@ -205,39 +201,14 @@ pub fn create_pfx_legacy(
         "Private key is encrypted but no password was provided",
     )?;
 
-    let all_certs = X509::stack_from_pem(&cert_pem).context("Failed to parse certificate file")?;
-
-    if all_certs.is_empty() {
-        return Err(anyhow::anyhow!("No certificates found in cert file"));
-    }
-
-    let cert = if all_certs.len() == 1 {
-        all_certs[0].clone()
-    } else {
-        all_certs[all_certs.len() - 1].clone()
-    };
+    let (cert, chain) = crate::x509_utils::split_cert_bundle(&cert_pem)?;
 
     let mut builder = Pkcs12::builder();
     builder.key_algorithm(Nid::PBE_WITHSHA1AND3_KEY_TRIPLEDES_CBC);
     builder.cert_algorithm(Nid::PBE_WITHSHA1AND3_KEY_TRIPLEDES_CBC);
     builder.mac_md(MessageDigest::sha1());
 
-    if all_certs.len() > 1 {
-        let mut chain_stack = Stack::new()?;
-        for cert in all_certs.iter().take(all_certs.len() - 1) {
-            chain_stack.push(cert.clone())?;
-        }
-        builder.ca(chain_stack);
-    } else if let Some(chain_path) = chain_file {
-        let chain_pem = fs::read(chain_path).context("Failed to read chain file")?;
-        let chain_vec =
-            X509::stack_from_pem(&chain_pem).context("Failed to parse chain certificates")?;
-        let mut chain_stack = Stack::new()?;
-        for c in chain_vec {
-            chain_stack.push(c)?;
-        }
-        builder.ca(chain_stack);
-    }
+    attach_chain(&mut builder, chain, chain_file)?;
 
     let pfx = builder
         .pkey(&pkey)
@@ -247,7 +218,7 @@ pub fn create_pfx_legacy(
         .context("Failed to build legacy PFX")?;
 
     let pfx_der = pfx.to_der().context("Failed to generate legacy PFX DER")?;
-    fs::write(pfx_file, pfx_der).context("Failed to write legacy PFX file")?;
+    crate::write_new_artifact(pfx_file, &pfx_der)?;
 
     Ok(())
 }

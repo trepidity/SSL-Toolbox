@@ -1,6 +1,6 @@
 import { Badge, CopyButton, Empty } from "../components";
 import type { CaRequestRecord } from "../lib/types";
-import type { CaTab, WorkbenchNavTarget } from "../lib/workbenchNav";
+import { certificateDestination, type CaTab, type WorkbenchNavTarget } from "../lib/workbenchNav";
 import { CaCollectView, CaSubmitView } from "./Ca";
 import { CaSearchView } from "./CaSearch";
 
@@ -100,9 +100,7 @@ export function CaHub({
                               route: "ca",
                               caTab: "collect",
                               requestId: req.request_id,
-                              outPath: req.csr_path
-                                ? req.csr_path.replace(/\.csr$/i, ".crt")
-                                : undefined,
+                              outPath: certificateDestination(req.csr_path),
                             })
                           }
                         >

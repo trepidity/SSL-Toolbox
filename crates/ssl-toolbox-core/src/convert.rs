@@ -165,7 +165,7 @@ pub fn pem_to_der(input: &str, output: &str) -> Result<()> {
     let data = fs::read(input).context("Failed to read input file")?;
     let cert = X509::from_pem(&data).context("Failed to parse PEM certificate")?;
     let der = cert.to_der().context("Failed to convert to DER")?;
-    fs::write(output, der).context("Failed to write DER file")?;
+    crate::write_new_artifact(output, &der)?;
     Ok(())
 }
 
@@ -174,7 +174,7 @@ pub fn der_to_pem(input: &str, output: &str) -> Result<()> {
     let data = fs::read(input).context("Failed to read input file")?;
     let cert = X509::from_der(&data).context("Failed to parse DER certificate")?;
     let pem = cert.to_pem().context("Failed to convert to PEM")?;
-    fs::write(output, pem).context("Failed to write PEM file")?;
+    crate::write_new_artifact(output, &pem)?;
     Ok(())
 }
 
@@ -195,7 +195,7 @@ pub fn pem_to_base64(input: &str, output: &str) -> Result<()> {
     }
     wrapped.push('\n');
 
-    fs::write(output, wrapped).context("Failed to write Base64 file")?;
+    crate::write_new_artifact(output, wrapped.as_bytes())?;
     Ok(())
 }
 

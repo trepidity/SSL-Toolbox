@@ -353,6 +353,7 @@ pub enum OpOutcome {
     CertInspected {
         path: String,
         chain: Vec<CertDetails>,
+        leaf_index: usize,
     },
 
     #[serde(rename_all = "camelCase")]
@@ -390,6 +391,7 @@ pub enum OpOutcome {
     #[serde(rename_all = "camelCase")]
     CaCsrSubmitted {
         request_id: String,
+        warnings: Vec<String>,
         /// Where the ID was also written, when a file was asked for.
         path: Option<String>,
     },
@@ -500,6 +502,21 @@ pub struct OpResult {
 /// handshake failure, which is itself a finding worth keeping) and appends to
 /// `~/.ssl-toolbox/validation-log.jsonl`.
 pub fn run(request: OpRequest) -> Result<OpResult> {
+    run_with_config_reader(request, |text, path| {
+        ssl_toolbox_core::config::summarize_conf(text, Path::new(path).parent())
+    })
+}
+
+pub fn run_workspace(request: OpRequest) -> Result<OpResult> {
+    run_with_config_reader(request, |text, _| {
+        ssl_toolbox_core::config::summarize_workspace_conf(text)
+    })
+}
+
+fn run_with_config_reader(
+    request: OpRequest,
+    summarize: fn(&str, &str) -> ConfigSummary,
+) -> Result<OpResult> {
     match request {
         OpRequest::CreateKey { out, password } => {
             ssl_toolbox_core::key_csr::generate_private_key(&out, password.expose())?;
@@ -636,8 +653,7 @@ pub fn run(request: OpRequest) -> Result<OpResult> {
         OpRequest::LoadConfig { path } => {
             let text = std::fs::read_to_string(&path)
                 .with_context(|| format!("Could not read config {path}"))?;
-            let summary =
-                ssl_toolbox_core::config::summarize_conf(&text, Path::new(&path).parent());
+            let summary = summarize(&text, &path);
             Ok(OpResult {
                 job: job(ActionKind::ViewConfig, format!("View config {path}"))
                     .input("config", &path)
@@ -666,8 +682,7 @@ pub fn run(request: OpRequest) -> Result<OpResult> {
 
             std::fs::write(&path, &text)
                 .with_context(|| format!("Could not write config {path}"))?;
-            let summary =
-                ssl_toolbox_core::config::summarize_conf(&text, Path::new(&path).parent());
+            let summary = summarize(&text, &path);
             Ok(OpResult {
                 job: job(ActionKind::EditConfig, format!("Edit config {path}"))
                     .output("config", &path)
@@ -706,7 +721,7 @@ pub fn run(request: OpRequest) -> Result<OpResult> {
 
         OpRequest::InspectCert { input } => {
             let content = input.read("certificate")?;
-            let chain = ssl_toolbox_core::x509_utils::extract_cert_chain_details(&content)?;
+            let (chain, leaf_index) = ssl_toolbox_core::x509_utils::inspect_cert_bundle(&content)?;
             let label = input.label();
             let mut record = job(ActionKind::ViewCert, format!("View cert {label}"));
             if let Some(path) = input.path() {
@@ -714,15 +729,18 @@ pub fn run(request: OpRequest) -> Result<OpResult> {
             }
             Ok(OpResult {
                 job: record.build(),
-                outcome: OpOutcome::CertInspected { path: label, chain },
+                outcome: OpOutcome::CertInspected {
+                    path: label,
+                    chain,
+                    leaf_index,
+                },
             })
         }
 
         OpRequest::InspectCsr { input } => {
             let content = input.read("CSR")?;
-            let (common_name, sans) =
-                ssl_toolbox_core::key_csr::extract_csr_details_from_bytes(&content)?;
-            let pem = ssl_toolbox_core::key_csr::csr_to_pem_text(&content)?;
+            let (common_name, sans, pem) =
+                ssl_toolbox_core::key_csr::csr_details_and_pem(&content)?;
             let label = input.label();
             let mut record = job(ActionKind::ViewCsr, format!("View CSR {label}"));
             if let Some(path) = input.path() {
@@ -827,29 +845,52 @@ pub fn run(request: OpRequest) -> Result<OpResult> {
             term_days,
             debug,
         } => {
-            let plugin = ca_plugin(debug)?;
-            let csr_pem = std::fs::read_to_string(&csr)
+            let csr_path =
+                fs::canonicalize(&csr).with_context(|| format!("Cannot resolve CSR {csr}"))?;
+            let input = fs::read_to_string(&csr_path)
                 .with_context(|| format!("Failed to read CSR {csr}"))?;
+            let (csr_pem, common_name, spki) =
+                ssl_toolbox_core::key_csr::validated_submission(&input)?;
+            let plugin = ca_plugin(debug)?;
             let options = ssl_toolbox_ca::SubmitOptions {
-                description: description.clone(),
-                product_code: product_code.clone(),
+                description,
+                product_code,
                 term_days,
             };
-            let request_id = plugin.submit_csr(&csr_pem, &options, debug)?;
+            let mut warnings = Vec::new();
+            let request_id =
+                plugin.submit_csr_with_warnings(&csr_pem, &options, debug, &mut warnings)?;
+            if let Err(error) = remember_ca_request(
+                crate::workflow::CaRequestRecord {
+                    request_id: request_id.clone(),
+                    common_name,
+                    description: options.description.unwrap_or_default(),
+                    profile: options.product_code.unwrap_or_default(),
+                    csr_path: csr_path.display().to_string(),
+                    timestamp_secs: now_secs(),
+                },
+                spki,
+            ) {
+                warnings.push(format!(
+                    "Could not remember this order; save the ID now: {error}"
+                ));
+            }
 
             // Writing the ID to a file is optional now that submissions are
             // remembered: the desktop app has nowhere natural to put a file,
             // and losing the ID means hunting through the CA console.
             let written_to = match out.as_deref() {
                 Some(path) if !path.is_empty() => {
-                    std::fs::write(path, &request_id)
-                        .with_context(|| format!("Failed to write request ID to {path}"))?;
-                    Some(path.to_string())
+                    match ssl_toolbox_core::write_new_artifact(path, request_id.as_bytes()) {
+                        Ok(()) => Some(path.to_string()),
+                        Err(error) => {
+                            warnings.push(format!("Could not save the ID to {path}: {error}"));
+                            None
+                        }
+                    }
                 }
                 _ => None,
             };
-
-            remember_ca_request(&request_id, &csr, &csr_pem, description, product_code);
 
             let mut record = job(ActionKind::CaSubmit, format!("Submit CSR {csr}"))
                 .input("csr", &csr)
@@ -862,6 +903,7 @@ pub fn run(request: OpRequest) -> Result<OpResult> {
                 job: record.build(),
                 outcome: OpOutcome::CaCsrSubmitted {
                     request_id,
+                    warnings,
                     path: written_to,
                 },
             })
@@ -884,12 +926,29 @@ pub fn run(request: OpRequest) -> Result<OpResult> {
                 })?;
             let normalized = collect_format.token().to_string();
 
+            let destination = ssl_toolbox_core::new_artifact_path(&out)?;
+            let expected = expected_order_key(&request_id, &destination, collect_format)?;
             let plugin = ca_plugin(debug)?;
             let certificate = plugin.collect_cert(&request_id, collect_format, debug)?;
+            if let Some(expected) = expected {
+                use ssl_toolbox_ca::CollectFormat;
+                use ssl_toolbox_core::x509_utils::{
+                    spki_sha256_from_cert_bytes, spki_sha256_from_pkcs7,
+                };
+                let actual = match collect_format {
+                    CollectFormat::Pkcs7Der => spki_sha256_from_pkcs7(&certificate, true)?,
+                    CollectFormat::Pkcs7Pem => spki_sha256_from_pkcs7(&certificate, false)?,
+                    _ => spki_sha256_from_cert_bytes(&certificate)?,
+                };
+                if actual != expected {
+                    anyhow::bail!(
+                        "Collected certificate does not match the submitted CSR public key; nothing written"
+                    );
+                }
+            }
             // Written as bytes: one of the formats is DER, and re-encoding it
             // through a String would corrupt it.
-            std::fs::write(&out, &certificate)
-                .with_context(|| format!("Failed to write certificate to {out}"))?;
+            ssl_toolbox_core::write_new_artifact(&destination, &certificate)?;
 
             Ok(OpResult {
                 job: job(
@@ -979,7 +1038,7 @@ pub fn run(request: OpRequest) -> Result<OpResult> {
         }
 
         OpRequest::CaListRequests => {
-            let requests = settings::load_state().ca_requests;
+            let requests = settings::read_state()?.ca_requests;
             Ok(OpResult {
                 job: job(ActionKind::CaSubmit, "List CA submissions")
                     .transient()
@@ -1135,34 +1194,55 @@ fn ca_plugin(_debug: bool) -> Result<Box<dyn ssl_toolbox_ca::CaPlugin>> {
 
 /// Record a submitted CSR so the collect step can offer the ID back later.
 ///
-/// Failure to persist is swallowed for the same reason job recording is: the
-/// certificate order exists at the CA whether or not we managed to write a note
-/// about it, and turning a bookkeeping failure into a submission failure would
-/// invite the operator to submit a second time.
-fn remember_ca_request(
-    request_id: &str,
-    csr_path: &str,
-    csr_pem: &str,
-    description: Option<String>,
-    product_code: Option<String>,
-) {
-    let common_name = ssl_toolbox_core::key_csr::extract_csr_details_from_bytes(csr_pem.as_bytes())
-        .map(|(cn, _)| cn)
-        .unwrap_or_default();
+fn remember_ca_request(record: crate::workflow::CaRequestRecord, spki: String) -> Result<()> {
+    settings::update_state(|state| {
+        state
+            .ca_request_spki
+            .insert(record.request_id.clone(), spki);
+        crate::workflow::push_ca_request(&mut state.ca_requests, record);
+        state.ca_request_spki.retain(|id, _| {
+            state
+                .ca_requests
+                .iter()
+                .any(|order| order.request_id == *id)
+        });
+    })?;
+    Ok(())
+}
 
-    let mut state = settings::load_state();
-    crate::workflow::push_ca_request(
-        &mut state.ca_requests,
-        crate::workflow::CaRequestRecord {
-            request_id: request_id.to_string(),
-            common_name,
-            description: description.unwrap_or_default(),
-            profile: product_code.unwrap_or_default(),
-            csr_path: csr_path.to_string(),
-            timestamp_secs: now_secs(),
-        },
-    );
-    let _ = settings::save_state(&state);
+fn expected_order_key(
+    request_id: &str,
+    destination: &Path,
+    format: ssl_toolbox_ca::CollectFormat,
+) -> Result<Option<String>> {
+    use ssl_toolbox_ca::CollectFormat;
+    let mut state = settings::read_state()?;
+    let Some(order) = state
+        .ca_requests
+        .iter()
+        .find(|order| order.request_id == request_id)
+    else {
+        return Ok(None);
+    };
+    let source = Path::new(&order.csr_path);
+    if source == destination || fs::canonicalize(source).is_ok_and(|path| path == destination) {
+        anyhow::bail!("Choose a destination distinct from the submitted CSR");
+    }
+    if matches!(
+        format,
+        CollectFormat::IntermediatesRootPem | CollectFormat::RootIntermediatesPem
+    ) {
+        return Ok(None);
+    }
+    if let Some(key) = state.ca_request_spki.remove(request_id) {
+        return Ok(Some(key));
+    }
+    if order.csr_path.is_empty() {
+        return Ok(None);
+    }
+    let csr = fs::read(source)
+        .context("Cannot read the original CSR to verify the collected certificate")?;
+    ssl_toolbox_core::key_csr::spki_sha256_from_csr_bytes(&csr).map(Some)
 }
 
 /// Endpoint settings currently coming from the environment rather than a file.

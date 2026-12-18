@@ -10,6 +10,7 @@ use openssl::nid::Nid;
 use openssl::pkey::{PKey, Private};
 use openssl::rsa::Rsa;
 use openssl::ssl::{Ssl, SslContext, SslContextBuilder, SslMethod, SslVersion};
+use openssl::x509::extension::SubjectAlternativeName;
 use openssl::x509::{X509, X509NameBuilder};
 use ssl_toolbox_core::smtp::connect_and_check_smtp;
 use ssl_toolbox_core::tls::{
@@ -29,8 +30,6 @@ const HOST: &str = "127.0.0.1";
 const HYBRID_GROUP: &str = "X25519MLKEM768";
 
 fn self_signed_rsa() -> (X509, PKey<Private>) {
-    // The CN is the loopback address the tests connect to, so the hostname
-    // check passes unless a test says otherwise.
     self_signed_rsa_with(HOST, None)
 }
 
@@ -60,6 +59,14 @@ fn self_signed_rsa_with(common_name: &str, not_after: Option<i64>) -> (X509, PKe
         None => Asn1Time::days_from_now(1).unwrap(),
     };
     builder.set_not_after(not_after.as_ref()).unwrap();
+    // WFL-PLAN-001: isolate expiry and crypto findings without making the wrong-name case pass.
+    if common_name == HOST {
+        let san = SubjectAlternativeName::new()
+            .ip(HOST)
+            .build(&builder.x509v3_context(None, None))
+            .unwrap();
+        builder.append_extension(san).unwrap();
+    }
     builder.sign(&key, MessageDigest::sha256()).unwrap();
     (builder.build(), key)
 }
