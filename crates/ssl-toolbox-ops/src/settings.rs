@@ -29,6 +29,9 @@ pub struct UiState {
     /// CSRs submitted to a CA, newest first.
     #[serde(default)]
     pub ca_requests: Vec<CaRequestRecord>,
+    /// Last directory opened in the GUI workbench.
+    #[serde(default)]
+    pub workspace_root: Option<String>,
 }
 
 impl UiState {

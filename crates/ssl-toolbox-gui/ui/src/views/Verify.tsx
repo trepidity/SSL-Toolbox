@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Badge,
   Banner,
@@ -105,8 +105,16 @@ function SecurityAssessment({ assessment }: { assessment: CryptoAssessment }) {
   );
 }
 
-export function VerifyView({ protocol }: { protocol: EndpointProtocol }) {
-  const [host, setHost] = useState("");
+export function VerifyView({
+  protocol,
+  initialHost = "",
+  onVerified,
+}: {
+  protocol: EndpointProtocol;
+  initialHost?: string;
+  onVerified?: () => void;
+}) {
+  const [host, setHost] = useState(initialHost);
   const [port, setPort] = useState<string>(String(DEFAULT_PORT[protocol]));
   const [verify, setVerify] = useState(true);
   const [fullScan, setFullScan] = useState(false);
@@ -117,11 +125,15 @@ export function VerifyView({ protocol }: { protocol: EndpointProtocol }) {
   const bindPassword = useSecret();
   const op = useOp();
 
+  useEffect(() => {
+    if (initialHost) setHost(initialHost);
+  }, [initialHost]);
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const parsedPort = Number(port);
     try {
-      await op.run({
+      const result = await op.run({
         op: "verifyEndpoint",
         protocol,
         host,
@@ -137,6 +149,7 @@ export function VerifyView({ protocol }: { protocol: EndpointProtocol }) {
               }
             : null,
       });
+      if (result) onVerified?.();
     } finally {
       clearSecrets(bindPassword);
     }

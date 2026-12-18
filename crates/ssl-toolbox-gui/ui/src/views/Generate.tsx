@@ -27,8 +27,14 @@ function withExtension(path: string, extension: string): string {
   return `${trimmed}.${extension}`;
 }
 
-export function CreateKeyView() {
-  const [out, setOut] = useState("");
+export function CreateKeyView({
+  initialOut = "",
+  onDone,
+}: {
+  initialOut?: string;
+  onDone?: () => void;
+} = {}) {
+  const [out, setOut] = useState(initialOut);
   const password = useSecret();
   const confirm = useSecret();
   const op = useOp();
@@ -39,7 +45,8 @@ export function CreateKeyView() {
     event.preventDefault();
     if (mismatch) return;
     try {
-      await op.run({ op: "createKey", out, password: password.value });
+      const result = await op.run({ op: "createKey", out, password: password.value });
+      if (result) onDone?.();
     } finally {
       clearSecrets(password, confirm);
     }
@@ -97,10 +104,20 @@ export function CreateKeyView() {
   );
 }
 
-export function GenerateCsrView() {
-  const [conf, setConf] = useState("");
-  const [key, setKey] = useState("");
-  const [csr, setCsr] = useState("");
+export function GenerateCsrView({
+  initialConf = "",
+  initialKey = "",
+  initialCsr = "",
+  onDone,
+}: {
+  initialConf?: string;
+  initialKey?: string;
+  initialCsr?: string;
+  onDone?: () => void;
+} = {}) {
+  const [conf, setConf] = useState(initialConf);
+  const [key, setKey] = useState(initialKey || (initialConf ? withExtension(initialConf, "key") : ""));
+  const [csr, setCsr] = useState(initialCsr || (initialConf ? withExtension(initialConf, "csr") : ""));
   const [createKey, setCreateKey] = useState(true);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const keyPassword = useSecret();
@@ -117,7 +134,7 @@ export function GenerateCsrView() {
     event.preventDefault();
     setCopyState("idle");
     try {
-      await op.run({
+      const result = await op.run({
         op: "generateCsr",
         conf,
         key,
@@ -125,6 +142,7 @@ export function GenerateCsrView() {
         keyPassword: keyPassword.value,
         createKeyIfMissing: createKey,
       });
+      if (result) onDone?.();
     } finally {
       clearSecrets(keyPassword);
     }
@@ -245,9 +263,19 @@ export function GenerateCsrView() {
   );
 }
 
-export function NewConfigView({ defaults }: { defaults: CsrDefaults }) {
+export function NewConfigView({
+  defaults,
+  initialCommonName = "",
+  initialOut = "",
+  onDone,
+}: {
+  defaults: CsrDefaults;
+  initialCommonName?: string;
+  initialOut?: string;
+  onDone?: () => void;
+}) {
   const [form, setForm] = useState({
-    common_name: "",
+    common_name: initialCommonName,
     country: defaults.country,
     state: defaults.state,
     locality: defaults.locality,
@@ -258,7 +286,7 @@ export function NewConfigView({ defaults }: { defaults: CsrDefaults }) {
     extended_key_usage: "serverAuth",
   });
   const [sans, setSans] = useState<SanEntry[]>([]);
-  const [out, setOut] = useState("");
+  const [out, setOut] = useState(initialOut);
   const op = useOp();
 
   function set<K extends keyof typeof form>(field: K, value: (typeof form)[K]) {
@@ -267,7 +295,7 @@ export function NewConfigView({ defaults }: { defaults: CsrDefaults }) {
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    await op.run({
+    const result = await op.run({
       op: "generateConfig",
       inputs: {
         ...form,
@@ -278,6 +306,7 @@ export function NewConfigView({ defaults }: { defaults: CsrDefaults }) {
       },
       out: out || `${form.common_name}.cnf`,
     });
+    if (result) onDone?.();
   }
 
   return (
@@ -387,15 +416,24 @@ export function NewConfigView({ defaults }: { defaults: CsrDefaults }) {
   );
 }
 
-export function ConfigFromExistingView() {
-  const [input, setInput] = useState("");
-  const [out, setOut] = useState("");
-  const [isCsr, setIsCsr] = useState(false);
+export function ConfigFromExistingView({
+  initialInput = "",
+  initialOut = "",
+  onDone,
+}: {
+  initialInput?: string;
+  initialOut?: string;
+  onDone?: () => void;
+} = {}) {
+  const [input, setInput] = useState(initialInput);
+  const [out, setOut] = useState(initialOut || (initialInput ? withExtension(initialInput, "cnf") : ""));
+  const [isCsr, setIsCsr] = useState(/\.csr$/i.test(initialInput));
   const op = useOp();
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    await op.run({ op: "generateConfigFromCertOrCsr", input, out, isCsr });
+    const result = await op.run({ op: "generateConfigFromCertOrCsr", input, out, isCsr });
+    if (result) onDone?.();
   }
 
   return (

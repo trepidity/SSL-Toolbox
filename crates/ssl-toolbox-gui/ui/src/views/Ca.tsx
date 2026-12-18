@@ -44,8 +44,14 @@ function useProfiles() {
   return { profiles, busy, error, load };
 }
 
-export function CaSubmitView() {
-  const [csr, setCsr] = useState("");
+export function CaSubmitView({
+  initialCsr = "",
+  onSubmitted,
+}: {
+  initialCsr?: string;
+  onSubmitted?: () => void;
+} = {}) {
+  const [csr, setCsr] = useState(initialCsr);
   const [out, setOut] = useState("");
   const [description, setDescription] = useState("");
   const [productCode, setProductCode] = useState("");
@@ -68,7 +74,7 @@ export function CaSubmitView() {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const parsedTerm = Number(termDays);
-    await op.run({
+    const result = await op.run({
       op: "caSubmitCsr",
       csr,
       out: out || null,
@@ -76,6 +82,7 @@ export function CaSubmitView() {
       productCode: productCode || null,
       termDays: termDays && Number.isFinite(parsedTerm) ? parsedTerm : null,
     });
+    if (result) onSubmitted?.();
   }
 
   const terms = selected?.terms ?? [];
@@ -205,9 +212,17 @@ export function CaSubmitView() {
   );
 }
 
-export function CaCollectView() {
-  const [requestId, setRequestId] = useState("");
-  const [out, setOut] = useState("");
+export function CaCollectView({
+  initialRequestId = "",
+  initialOut = "",
+  onCollected,
+}: {
+  initialRequestId?: string;
+  initialOut?: string;
+  onCollected?: () => void;
+} = {}) {
+  const [requestId, setRequestId] = useState(initialRequestId);
+  const [out, setOut] = useState(initialOut);
   const [format, setFormat] = useState("chain");
   const [past, setPast] = useState<CaRequestRecord[]>([]);
   const op = useOp();
@@ -224,7 +239,8 @@ export function CaCollectView() {
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    await op.run({ op: "caCollectCert", requestId, out, format });
+    const result = await op.run({ op: "caCollectCert", requestId, out, format });
+    if (result) onCollected?.();
   }
 
   return (

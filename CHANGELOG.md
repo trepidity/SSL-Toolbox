@@ -6,6 +6,10 @@ All notable changes to ssl-toolbox are documented here.
 
 ## [Unreleased]
 
+### feat: redesign desktop GUI as an Asset-First Master-Detail Workbench
+
+Replaces the 21-form flat sidebar in `ssl-toolbox-gui` with an Asset-First Master-Detail Workbench: grouped Keysets & Stores with SPKI CSR/cert correlation and artifact pipeline inspection, an OpenSSL Configs collection + live editor, a unified Sectigo CA Orders hub, a Recipes & Commands launcher with CLI parity snippets, unified Host Verify and Inspect/Paste PEM tool benches, and a global `⌘K` / `/` command palette. Adds `ssl_toolbox_ops::workbench::WorkbenchInventory`, persistent `workspace_root` state, and SPKI SHA-256 helpers in `ssl-toolbox-core`.
+
 ### feat: endpoint risk verdict, post-quantum readiness and weak-crypto findings in verify output (`d54b0b5`) — closes #1
 
 Implements EPV-REQ-001, EPV-REQ-002 and EPV-REQ-003 for the CLI. `verify-*` now

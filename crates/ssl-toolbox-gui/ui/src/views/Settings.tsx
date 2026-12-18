@@ -22,7 +22,7 @@ import type { CaSettingsView, CredentialStatus } from "../lib/types";
  *    (ARC-REQ-008 FR-1, FR-6). "Configured, 32 characters" is the most
  *    this screen is allowed to say about a stored identity.
  */
-export function SettingsView() {
+export function SettingsView({ onChanged }: { onChanged?: () => void } = {}) {
   const [view, setView] = useState<CaSettingsView | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +78,7 @@ export function SettingsView() {
     } finally {
       setBusy(null);
       await refresh();
+      onChanged?.();
     }
   }
 

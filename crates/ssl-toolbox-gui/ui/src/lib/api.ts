@@ -5,6 +5,7 @@ import type {
   OpRequest,
   SessionState,
   ValidationAuditEntry,
+  WorkbenchInventory,
   WorkspaceSnapshot,
 } from "./types";
 
@@ -33,6 +34,17 @@ export async function listActions(): Promise<ActionInfo[]> {
 
 export async function loadSession(): Promise<SessionState> {
   return invoke<SessionState>("load_session");
+}
+
+export async function loadWorkbench(root?: string, persist = false): Promise<WorkbenchInventory> {
+  try {
+    return await invoke<WorkbenchInventory>("load_workbench", {
+      root: root ?? null,
+      persist,
+    });
+  } catch (error) {
+    throw normalizeError(error);
+  }
 }
 
 export async function scanWorkspace(root?: string): Promise<WorkspaceSnapshot> {

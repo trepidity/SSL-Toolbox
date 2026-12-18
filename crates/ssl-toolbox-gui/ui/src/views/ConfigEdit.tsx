@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { Badge, Banner, Empty, Panel, PathField, SubmitButton, sanKindInfo } from "../components";
 import type { ConfigSummary } from "../lib/types";
 import { runOp } from "../lib/api";
@@ -11,8 +11,14 @@ import { runOp } from "../lib/api";
  * extra sections and hand-tuned extensions that `ConfigInputs` cannot express, so
  * regenerating the file from a parse would quietly destroy them.
  */
-export function EditConfigView() {
-  const [path, setPath] = useState("");
+export function EditConfigView({
+  initialPath = "",
+  onSaved,
+}: {
+  initialPath?: string;
+  onSaved?: () => void;
+} = {}) {
+  const [path, setPath] = useState(initialPath);
   const [text, setText] = useState("");
   const [loadedText, setLoadedText] = useState<string | null>(null);
   const [summary, setSummary] = useState<ConfigSummary | null>(null);
@@ -22,13 +28,13 @@ export function EditConfigView() {
 
   const dirty = loadedText !== null && text !== loadedText;
 
-  async function load(event: React.FormEvent) {
-    event.preventDefault();
+  const loadPath = useCallback(async (targetPath: string) => {
+    if (!targetPath) return;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const outcome = await runOp({ op: "loadConfig", path });
+      const outcome = await runOp({ op: "loadConfig", path: targetPath });
       if (outcome.outcome === "configLoaded") {
         setText(outcome.text);
         setLoadedText(outcome.text);
@@ -41,6 +47,18 @@ export function EditConfigView() {
     } finally {
       setBusy(false);
     }
+  }, []);
+
+  useEffect(() => {
+    if (initialPath) {
+      setPath(initialPath);
+      void loadPath(initialPath);
+    }
+  }, [initialPath, loadPath]);
+
+  async function load(event: React.FormEvent) {
+    event.preventDefault();
+    await loadPath(path);
   }
 
   async function save() {
@@ -57,6 +75,7 @@ export function EditConfigView() {
             ? `Saved. Previous contents kept at ${outcome.backup}`
             : "Saved.",
         );
+        onSaved?.();
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));

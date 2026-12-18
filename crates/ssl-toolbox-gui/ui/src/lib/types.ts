@@ -292,6 +292,52 @@ export interface SessionState {
   recentJobs: JobRecord[];
   csrDefaults: CsrDefaults;
   caRequests: CaRequestRecord[];
+  workspaceRoot: string | null;
+}
+
+export interface KeysetArtifacts {
+  config: string | null;
+  key: string | null;
+  csr: string | null;
+  cert: string | null;
+  chain: string | null;
+  pfx: string | null;
+  legacyPfx: string | null;
+}
+
+export type KeysetStatus = "complete" | "caPending" | "spkiMismatch" | "incomplete" | "configOnly";
+
+export interface KeysetRecord {
+  id: string;
+  stem: string;
+  directory: string;
+  commonName: string;
+  sans: string[];
+  issuer: string | null;
+  serialNumber: string | null;
+  notBefore: string | null;
+  notAfter: string | null;
+  spkiSha256: string | null;
+  csrCertSpkiMatch: boolean | null;
+  status: KeysetStatus;
+  artifacts: KeysetArtifacts;
+  caRequest: CaRequestRecord | null;
+  linkedEndpoint: string | null;
+}
+
+export interface ConfigRecord {
+  path: string;
+  name: string;
+  directory: string;
+  summary: ConfigSummary;
+}
+
+export interface WorkbenchInventory {
+  root: string;
+  totalFiles: number;
+  truncated: boolean;
+  keysets: KeysetRecord[];
+  configs: ConfigRecord[];
 }
 
 export interface WorkspaceFile {

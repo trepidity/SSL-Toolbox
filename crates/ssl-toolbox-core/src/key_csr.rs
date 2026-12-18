@@ -82,6 +82,15 @@ pub fn extract_csr_details(csr_file: &str) -> Result<(String, Vec<String>)> {
     extract_csr_details_from_bytes(&input_bytes)
 }
 
+/// SHA-256 SPKI fingerprint of a CSR in PEM or DER bytes.
+pub fn spki_sha256_from_csr_bytes(input_bytes: &[u8]) -> Result<String> {
+    let req = X509Req::from_pem(input_bytes)
+        .or_else(|_| X509Req::from_der(input_bytes))
+        .context("Failed to parse CSR")?;
+    let pkey = req.public_key().context("Failed to read CSR public key")?;
+    crate::x509_utils::spki_sha256_hex(&pkey)
+}
+
 /// Re-emit a CSR as PEM text, whatever encoding it arrived in.
 ///
 /// Exists so the desktop app can offer "copy this request" against a CSR that
@@ -341,6 +350,10 @@ DNS.2 = api.example.test
         let (cn, sans) = extract_csr_details(csr.to_str().unwrap()).expect("extract csr");
         assert_eq!(cn, "svc.example.test");
         assert_eq!(sans.len(), 2);
+
+        let csr_bytes = fs::read(&csr).expect("read csr bytes");
+        let csr_spki = spki_sha256_from_csr_bytes(&csr_bytes).expect("csr spki");
+        assert_eq!(csr_spki.split(':').count(), 32);
 
         let _ = fs::remove_dir_all(dir);
     }

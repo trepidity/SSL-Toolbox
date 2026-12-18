@@ -22,6 +22,7 @@
 
 use serde::Serialize;
 use ssl_toolbox_ops::ops::{OpOutcome, OpRequest};
+use ssl_toolbox_ops::workbench::{WorkbenchInventory, resolve_workspace_root};
 use ssl_toolbox_ops::workflow::{
     ActionKind, JobRecord, WorkspaceSnapshot, apply_job_to_workflow, push_recent_job,
 };
@@ -103,6 +104,7 @@ fn list_actions() -> Vec<ActionInfo> {
     ];
 
     if cfg!(feature = "sectigo") {
+        kinds.push(ActionKind::CaSearch);
         kinds.push(ActionKind::CaSubmit);
         kinds.push(ActionKind::CaProfiles);
         kinds.push(ActionKind::CaSettings);
@@ -126,6 +128,8 @@ struct SessionState {
     csr_defaults: ssl_toolbox_core::CsrDefaults,
     /// Past CA submissions, so the collect screen can offer their IDs back.
     ca_requests: Vec<ssl_toolbox_ops::workflow::CaRequestRecord>,
+    /// Last directory opened in the GUI workbench.
+    workspace_root: Option<String>,
 }
 
 /// Workflow memory, recent jobs, and org CSR defaults, for pre-filling forms.
@@ -137,7 +141,41 @@ fn load_session() -> SessionState {
         recent_jobs: config.ui_state.recent_jobs,
         csr_defaults: config.csr_defaults,
         ca_requests: config.ui_state.ca_requests,
+        workspace_root: config.ui_state.workspace_root,
     }
+}
+
+/// Scan a directory and return grouped keysets + parsed OpenSSL configs for the workbench.
+#[tauri::command]
+async fn load_workbench(
+    root: Option<String>,
+    persist: Option<bool>,
+) -> CmdResult<WorkbenchInventory> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut state = settings::load_state();
+        let requested = root
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let chosen = requested.clone().or_else(|| state.workspace_root.clone());
+        let resolved = resolve_workspace_root(chosen.as_deref())
+            .ok_or_else(|| "Could not determine a directory to scan".to_string())?;
+
+        if persist.unwrap_or(false) && requested.is_some() {
+            state.workspace_root = Some(resolved.display().to_string());
+            let _ = settings::save_state(&state);
+        }
+
+        let audits = settings::load_validation_log();
+        Ok(WorkbenchInventory::scan(
+            &resolved,
+            &state.ca_requests,
+            &audits,
+        ))
+    })
+    .await
+    .map_err(|error| format!("Workbench scan failed: {error}"))?
 }
 
 /// Scan a directory for certificate artifacts so the UI can offer real paths
@@ -188,6 +226,7 @@ pub fn run() {
             run_op,
             list_actions,
             load_session,
+            load_workbench,
             scan_workspace,
             default_export_dir,
             validation_history,

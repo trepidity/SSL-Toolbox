@@ -245,17 +245,44 @@ fn extract_serial_number(cert: &X509Ref) -> String {
         .unwrap_or_else(|| "Unknown".to_string())
 }
 
+fn format_bytes_colon_hex(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
 fn format_fingerprint(cert: &X509Ref, digest: MessageDigest) -> String {
     cert.digest(digest)
         .ok()
-        .map(|bytes| {
-            bytes
-                .iter()
-                .map(|byte| format!("{byte:02X}"))
-                .collect::<Vec<_>>()
-                .join(":")
-        })
+        .map(|bytes| format_bytes_colon_hex(&bytes))
         .unwrap_or_else(|| "Unknown".to_string())
+}
+
+/// SHA-256 fingerprint of a SubjectPublicKeyInfo (SPKI) structure as colon-hex.
+pub fn spki_sha256_hex(pkey: &openssl::pkey::PKeyRef<openssl::pkey::Public>) -> Result<String> {
+    let der = pkey
+        .public_key_to_der()
+        .context("Failed to encode SubjectPublicKeyInfo as DER")?;
+    let digest = openssl::hash::hash(MessageDigest::sha256(), &der)
+        .context("Failed to hash SubjectPublicKeyInfo")?;
+    Ok(format_bytes_colon_hex(&digest))
+}
+
+/// SHA-256 SPKI fingerprint of the first (leaf) certificate in PEM or DER bytes.
+pub fn spki_sha256_from_cert_bytes(bytes: &[u8]) -> Result<String> {
+    let cert = if let Ok(chain) = X509::stack_from_pem(bytes)
+        && let Some(first) = chain.into_iter().next()
+    {
+        first
+    } else {
+        X509::from_der(bytes).context("Failed to parse certificate")?
+    };
+    let pkey = cert
+        .public_key()
+        .context("Failed to read certificate public key")?;
+    spki_sha256_hex(&pkey)
 }
 
 /// Convert an X509Ref to a CertDetails struct. Single canonical implementation.
@@ -1151,5 +1178,27 @@ mod tests {
         );
         assert_eq!(spki_algorithm_oid(&der[..10]), None);
         assert_eq!(spki_algorithm_oid(&[]), None);
+    }
+
+    #[test]
+    fn spki_sha256_matches_same_key_across_certificates() {
+        let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+        let other = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+        let pem_a = self_signed_for_key(&key, MessageDigest::sha256())
+            .to_pem()
+            .unwrap();
+        let der_b = self_signed_for_key(&key, MessageDigest::sha256())
+            .to_der()
+            .unwrap();
+        let pem_c = self_signed_for_key(&other, MessageDigest::sha256())
+            .to_pem()
+            .unwrap();
+
+        let fp_a = spki_sha256_from_cert_bytes(&pem_a).unwrap();
+        let fp_b = spki_sha256_from_cert_bytes(&der_b).unwrap();
+        let fp_c = spki_sha256_from_cert_bytes(&pem_c).unwrap();
+        assert_eq!(fp_a, fp_b);
+        assert_ne!(fp_a, fp_c);
+        assert_eq!(fp_a.split(':').count(), 32);
     }
 }
