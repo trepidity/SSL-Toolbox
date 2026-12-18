@@ -2,7 +2,7 @@
 id: WFL-PLAN-001
 type: plan
 domain: workflow
-status: provisional
+status: accepted
 owner: Jared
 effort: WFL-EFF-001
 release_scope: [unresolved]
