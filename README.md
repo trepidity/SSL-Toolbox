@@ -9,7 +9,8 @@ Ships as two front-ends over one shared engine:
 
 Both drive the same `ssl-toolbox-ops` engine, so neither can do something the other cannot.
 
-![SSL Toolbox desktop app](assets/ssl-toolbox-gui.jpg)
+<img width="1446" height="727" alt="image" src="https://github.com/user-attachments/assets/70b2ea05-0f55-4c1f-8603-1610f707a7cc" />
+
 
 ## Features
 
