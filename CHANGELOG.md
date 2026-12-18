@@ -6,9 +6,9 @@ All notable changes to ssl-toolbox are documented here.
 
 ## [Unreleased]
 
-### feat: redesign desktop GUI as an Asset-First Master-Detail Workbench
+### feat: redesign desktop GUI as an Asset-First Master-Detail Workbench (`558bf8e`) — closes #6
 
-Replaces the 21-form flat sidebar in `ssl-toolbox-gui` with an Asset-First Master-Detail Workbench: grouped Keysets & Stores with SPKI CSR/cert correlation and artifact pipeline inspection, an OpenSSL Configs collection + live editor, a unified Sectigo CA Orders hub, a Recipes & Commands launcher with CLI parity snippets, unified Host Verify and Inspect/Paste PEM tool benches, and a global `⌘K` / `/` command palette. Adds `ssl_toolbox_ops::workbench::WorkbenchInventory`, persistent `workspace_root` state, and SPKI SHA-256 helpers in `ssl-toolbox-core`.
+Replaces the 21-form flat sidebar in `ssl-toolbox-gui` with an Asset-First Master-Detail Workbench featuring grouped Keysets & Stores (with SPKI correlation and artifact pipeline inspection), an OpenSSL Configs editor, a unified Sectigo CA Orders hub, a Recipes & Commands launcher, independent Host Verify and Inspect/Paste PEM tool benches, right-click context menus with in-place file pinning, resizable split panes, and a global `⌘K` / `/` command palette. Reference [#6](https://github.com/trepidity/SSL-Toolbox/issues/6) for full context.
 
 ### feat: endpoint risk verdict, post-quantum readiness and weak-crypto findings in verify output (`d54b0b5`) — closes #1
 
