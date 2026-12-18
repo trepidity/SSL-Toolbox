@@ -15,6 +15,7 @@ pub mod endpoint;
 pub mod ops;
 pub mod secret;
 pub mod settings;
+pub mod workbench;
 pub mod workflow;
 
 pub use endpoint::EndpointProtocol;

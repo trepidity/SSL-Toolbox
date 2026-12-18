@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Badge,
   Banner,
@@ -19,9 +19,20 @@ import { useOp } from "../lib/useOp";
 
 const EMPTY_SOURCE: InputSource = { kind: "path", path: "" };
 
-export function InspectCertView() {
-  const [input, setInput] = useState<InputSource>(EMPTY_SOURCE);
+export function InspectCertView({ initialPath = "" }: { initialPath?: string } = {}) {
+  const [input, setInput] = useState<InputSource>(
+    initialPath ? { kind: "path", path: initialPath } : EMPTY_SOURCE,
+  );
   const op = useOp();
+
+  useEffect(() => {
+    if (initialPath) {
+      const next: InputSource = { kind: "path", path: initialPath };
+      setInput(next);
+      void op.run({ op: "inspectCert", input: next });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPath]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -52,7 +63,7 @@ export function InspectCertView() {
             title={op.outcome.chain.length > 1 ? "Certificate chain" : "Certificate"}
             aside={<Badge tone="neutral">{op.outcome.chain.length} cert{op.outcome.chain.length === 1 ? "" : "s"}</Badge>}
           >
-            <CertChain chain={op.outcome.chain} />
+            <CertChain chain={op.outcome.chain} leafIndex={op.outcome.leafIndex} leafLabel="Leaf certificate" />
           </Panel>
         ) : null}
         {!op.error && !op.outcome ? (
@@ -66,9 +77,20 @@ export function InspectCertView() {
   );
 }
 
-export function InspectCsrView() {
-  const [input, setInput] = useState<InputSource>(EMPTY_SOURCE);
+export function InspectCsrView({ initialPath = "" }: { initialPath?: string } = {}) {
+  const [input, setInput] = useState<InputSource>(
+    initialPath ? { kind: "path", path: initialPath } : EMPTY_SOURCE,
+  );
   const op = useOp();
+
+  useEffect(() => {
+    if (initialPath) {
+      const next: InputSource = { kind: "path", path: initialPath };
+      setInput(next);
+      void op.run({ op: "inspectCsr", input: next });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPath]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -131,10 +153,14 @@ export function InspectCsrView() {
   );
 }
 
-export function InspectPfxView() {
-  const [input, setInput] = useState("");
+export function InspectPfxView({ initialPath = "" }: { initialPath?: string } = {}) {
+  const [input, setInput] = useState(initialPath);
   const password = useSecret();
   const op = useOp();
+
+  useEffect(() => {
+    if (initialPath) setInput(initialPath);
+  }, [initialPath]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();

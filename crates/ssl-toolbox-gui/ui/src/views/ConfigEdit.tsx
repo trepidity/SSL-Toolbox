@@ -1,5 +1,6 @@
-import { Fragment, useState } from "react";
-import { Badge, Banner, Empty, Panel, PathField, SubmitButton, sanKindInfo } from "../components";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Badge, Banner, CopyButton, Empty, Panel, PathField, SubmitButton, sanKindInfo } from "../components";
+import { ResizableSplit } from "../components/ResizableSplit";
 import type { ConfigSummary } from "../lib/types";
 import { runOp } from "../lib/api";
 
@@ -11,45 +12,81 @@ import { runOp } from "../lib/api";
  * extra sections and hand-tuned extensions that `ConfigInputs` cannot express, so
  * regenerating the file from a parse would quietly destroy them.
  */
-export function EditConfigView() {
-  const [path, setPath] = useState("");
+export function EditConfigView({
+  initialPath = "",
+  embedded = false,
+  onSaved,
+  onDirtyChange,
+}: {
+  initialPath?: string;
+  embedded?: boolean;
+  onSaved?: () => void;
+  onDirtyChange?: (path: string) => void;
+} = {}) {
+  const [path, setPath] = useState(initialPath);
   const [text, setText] = useState("");
   const [loadedText, setLoadedText] = useState<string | null>(null);
   const [summary, setSummary] = useState<ConfigSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadedPath, setLoadedPath] = useState("");
+  const requestVersion = useRef(0);
 
   const dirty = loadedText !== null && text !== loadedText;
 
-  async function load(event: React.FormEvent) {
-    event.preventDefault();
+  useLayoutEffect(() => {
+    onDirtyChange?.(dirty ? loadedPath : "");
+  }, [dirty, loadedPath, onDirtyChange]);
+
+  const loadPath = useCallback(async (targetPath: string) => {
+    if (!targetPath) return;
+    const version = ++requestVersion.current;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const outcome = await runOp({ op: "loadConfig", path });
-      if (outcome.outcome === "configLoaded") {
+      const outcome = await runOp({ op: "loadConfig", path: targetPath });
+      if (version !== requestVersion.current) return;
+      if (outcome.outcome === "configLoaded" && outcome.path === targetPath) {
+        setLoadedPath(targetPath);
         setText(outcome.text);
         setLoadedText(outcome.text);
         setSummary(outcome.summary);
       }
     } catch (caught) {
+      if (version !== requestVersion.current) return;
       setError(caught instanceof Error ? caught.message : String(caught));
       setSummary(null);
       setLoadedText(null);
     } finally {
-      setBusy(false);
+      if (version === requestVersion.current) setBusy(false);
     }
+  }, []);
+
+  useEffect(() => {
+    if (initialPath) {
+      setPath(initialPath);
+      void loadPath(initialPath);
+    }
+    return () => { requestVersion.current++; };
+  }, [initialPath, loadPath]);
+
+  async function load(event: React.FormEvent) {
+    event.preventDefault();
+    if (!busy && !dirty) await loadPath(path);
   }
 
   async function save() {
+    if (!dirty || busy || loadedPath !== path) return;
+    const version = ++requestVersion.current;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const outcome = await runOp({ op: "saveConfig", path, text });
-      if (outcome.outcome === "configSaved") {
+      const outcome = await runOp({ op: "saveConfig", path: loadedPath, text });
+      if (version !== requestVersion.current) return;
+      if (outcome.outcome === "configSaved" && outcome.path === loadedPath) {
         setLoadedText(text);
         setSummary(outcome.summary);
         setNotice(
@@ -57,84 +94,123 @@ export function EditConfigView() {
             ? `Saved. Previous contents kept at ${outcome.backup}`
             : "Saved.",
         );
+        onSaved?.();
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      if (version === requestVersion.current) setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
-      setBusy(false);
+      if (version === requestVersion.current) setBusy(false);
     }
   }
 
-  return (
-    <div className="main-body">
-      <div className="pane">
+  const editorPane = (
+    <div className="wb-editor-pane">
+      {!embedded ? (
         <form className="form" onSubmit={load}>
           <PathField
             label="OpenSSL config"
             hint="Opened as text and saved exactly as you leave it."
             value={path}
-            onChange={setPath}
+            onChange={(next) => {
+              if (dirty || busy) return;
+              setPath(next);
+              setLoadedText(null);
+              setSummary(null);
+            }}
             placeholder="request.cnf"
             filters={[{ name: "OpenSSL config", extensions: ["cnf", "conf", "cfg"] }]}
           />
           <div className="actions">
-            <SubmitButton busy={busy} label="Load" disabled={!path} />
+            <SubmitButton busy={busy} label="Load" disabled={!path || dirty} />
           </div>
         </form>
+      ) : path ? (
+        <div className="wb-editor-lede">
+          <span className="mono small wb-editor-path" title={path}>
+            {path}
+          </span>
+          <div className="wb-inline-actions">
+            <CopyButton text={path} label="Copy path" />
+            <button type="button" className="ghost" onClick={() => void loadPath(path)} disabled={busy || dirty}>
+              Reload
+            </button>
+          </div>
+        </div>
+      ) : null}
 
-        {loadedText !== null ? (
-          <Panel
-            title="Config text"
-            fill
-            aside={dirty ? <Badge tone="warn">unsaved</Badge> : <Badge tone="ok">saved</Badge>}
-          >
-            <textarea
-              className="code-editor"
-              value={text}
-              spellCheck={false}
-              onChange={(event) => setText(event.target.value)}
-              aria-label="OpenSSL config text"
-            />
-            <div className="actions">
-              <button type="button" className="primary" onClick={save} disabled={busy || !dirty}>
-                Save
-              </button>
-              <button
-                type="button"
-                className="ghost"
-                onClick={() => setText(loadedText)}
-                disabled={!dirty}
-              >
-                Revert
-              </button>
-            </div>
-            <span className="hint">
-              Saving keeps the previous contents as <code>{path}.bak</code>.
-            </span>
-          </Panel>
-        ) : null}
-      </div>
-
-      <div className="pane">
-        {error ? (
-          <Banner tone="danger" title="Config error">
-            {error}
-          </Banner>
-        ) : null}
-        {notice ? (
-          <Banner tone="ok" title="Written">
-            {notice}
-          </Banner>
-        ) : null}
-        {summary ? <ConfigSummaryPanel summary={summary} /> : null}
-        {!error && !summary ? (
-          <Empty
-            title="No config loaded"
-            detail="Point at a .cnf to read its subject, SANs, and key size — and to edit it in place."
+      {loadedText !== null ? (
+        <Panel
+          title="Config text"
+          fill
+          aside={dirty ? <Badge tone="warn">unsaved</Badge> : <Badge tone="ok">saved</Badge>}
+        >
+          <textarea
+            className="code-editor"
+            disabled={busy}
+            value={text}
+            spellCheck={false}
+            onChange={(event) => setText(event.target.value)}
+            aria-label="OpenSSL config text"
           />
-        ) : null}
-      </div>
+          <div className="actions">
+            <button type="button" className="primary" onClick={save} disabled={busy || !dirty}>
+              Save
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => setText(loadedText)}
+              disabled={busy || !dirty}
+            >
+              Revert
+            </button>
+          </div>
+          <span className="hint">
+            Saving keeps the previous contents as <code>{path}.bak</code>.
+          </span>
+        </Panel>
+      ) : embedded && !error ? (
+        <Empty
+          title="Select an OpenSSL config"
+          detail="Choose a .cnf file from the list on the left to inspect and edit it."
+        />
+      ) : null}
     </div>
+  );
+
+  const summaryPane = (
+    <div className="wb-summary-pane">
+      {error ? (
+        <Banner tone="danger" title="Config error">
+          {error}
+        </Banner>
+      ) : null}
+      {notice ? (
+        <Banner tone="ok" title="Written">
+          {notice}
+        </Banner>
+      ) : null}
+      {summary ? <ConfigSummaryPanel summary={summary} /> : null}
+      {!error && !summary ? (
+        <Empty
+          title="No config loaded"
+          detail="Point at a .cnf to read its subject, SANs, and key size — and to edit it in place."
+        />
+      ) : null}
+    </div>
+  );
+
+  return (
+    <ResizableSplit
+      storageKey="ssl-toolbox.config-summary-width"
+      side="right"
+      defaultSize={350}
+      minSize={260}
+      maxSize={560}
+      dividerLabel="Resize config summary panel"
+      first={editorPane}
+      second={summaryPane}
+    />
   );
 }
 

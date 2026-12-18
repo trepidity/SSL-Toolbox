@@ -22,6 +22,7 @@
 
 use serde::Serialize;
 use ssl_toolbox_ops::ops::{OpOutcome, OpRequest};
+use ssl_toolbox_ops::workbench::{WorkbenchInventory, resolve_workspace_root};
 use ssl_toolbox_ops::workflow::{
     ActionKind, JobRecord, WorkspaceSnapshot, apply_job_to_workflow, push_recent_job,
 };
@@ -38,6 +39,23 @@ fn flatten(error: anyhow::Error) -> String {
     error.to_string()
 }
 
+#[tauri::command]
+fn preview_target(
+    protocol: endpoint::EndpointProtocol,
+    host: String,
+    port: Option<u16>,
+) -> Option<(String, u16)> {
+    let default = protocol.default_port();
+    let (host, port) = endpoint::normalize_target(&host, port.unwrap_or(default), default).ok()?;
+    let valid_host = host.parse::<std::net::IpAddr>().is_ok()
+        || (!host.is_empty()
+            && !host.starts_with('-')
+            && host
+                .chars()
+                .all(|ch| ch.is_alphanumeric() || ".-_".contains(ch)));
+    (valid_host && port != 0).then_some((host, port))
+}
+
 /// Run one toolbox operation.
 ///
 /// This is the GUI's only route to functionality — mirroring the CLI, which has
@@ -47,7 +65,14 @@ async fn run_op(request: OpRequest) -> CmdResult<OpOutcome> {
     // Operations are blocking (OpenSSL, sockets, disk). Move them off the async
     // runtime so a slow TLS scan cannot stall the IPC thread and freeze the UI.
     tauri::async_runtime::spawn_blocking(move || {
-        let result = ssl_toolbox_ops::run(request).map_err(flatten)?;
+        let include_network_cause = matches!(request, OpRequest::VerifyEndpoint { .. });
+        let result = ssl_toolbox_ops::ops::run_workspace(request).map_err(|error| {
+            if include_network_cause {
+                format!("{error:#}")
+            } else {
+                flatten(error)
+            }
+        })?;
         record_job(result.job);
         Ok(result.outcome)
     })
@@ -67,10 +92,12 @@ fn record_job(job: JobRecord) {
         return;
     }
 
-    let mut state = settings::load_state();
-    apply_job_to_workflow(&mut state.workflow, &job);
-    push_recent_job(&mut state.recent_jobs, job);
-    let _ = settings::save_state(&state);
+    if let Err(error) = settings::update_state(|state| {
+        apply_job_to_workflow(&mut state.workflow, &job);
+        push_recent_job(&mut state.recent_jobs, job);
+    }) {
+        eprintln!("Could not save job history: {error:#}");
+    }
 }
 
 #[derive(Serialize)]
@@ -103,6 +130,7 @@ fn list_actions() -> Vec<ActionInfo> {
     ];
 
     if cfg!(feature = "sectigo") {
+        kinds.push(ActionKind::CaSearch);
         kinds.push(ActionKind::CaSubmit);
         kinds.push(ActionKind::CaProfiles);
         kinds.push(ActionKind::CaSettings);
@@ -126,6 +154,10 @@ struct SessionState {
     csr_defaults: ssl_toolbox_core::CsrDefaults,
     /// Past CA submissions, so the collect screen can offer their IDs back.
     ca_requests: Vec<ssl_toolbox_ops::workflow::CaRequestRecord>,
+    /// Last directory opened in the GUI workbench.
+    workspace_root: Option<String>,
+    /// Individually imported files pinned to the workbench.
+    imported_files: Vec<String>,
 }
 
 /// Workflow memory, recent jobs, and org CSR defaults, for pre-filling forms.
@@ -137,7 +169,89 @@ fn load_session() -> SessionState {
         recent_jobs: config.ui_state.recent_jobs,
         csr_defaults: config.csr_defaults,
         ca_requests: config.ui_state.ca_requests,
+        workspace_root: config.ui_state.workspace_root,
+        imported_files: config.ui_state.imported_files,
     }
+}
+
+fn build_workbench(
+    state: &settings::UiState,
+    explicit_root: Option<&str>,
+) -> CmdResult<WorkbenchInventory> {
+    let resolved = resolve_workspace_root(explicit_root.or(state.workspace_root.as_deref()))
+        .ok_or_else(|| "Could not determine a directory to scan".to_string())?;
+    let audits = settings::load_validation_log();
+    Ok(WorkbenchInventory::scan_workspace(
+        &resolved, state, &audits,
+    ))
+}
+
+/// Scan a directory and return grouped keysets + parsed OpenSSL configs for the workbench.
+#[tauri::command]
+async fn load_workbench(
+    root: Option<String>,
+    persist: Option<bool>,
+) -> CmdResult<WorkbenchInventory> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let requested = root
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+
+        let state = if persist.unwrap_or(false)
+            && let Some(ref chosen) = requested
+        {
+            settings::update_state(|state| state.workspace_root = Some(chosen.clone()))
+                .map_err(flatten)?
+        } else {
+            settings::read_state().map_err(flatten)?
+        };
+
+        build_workbench(&state, requested.as_deref())
+    })
+    .await
+    .map_err(|error| format!("Workbench scan failed: {error}"))?
+}
+
+/// Pin existing certificate, key, CSR, PFX, or config files into the workbench.
+#[tauri::command]
+async fn import_workbench_files(paths: Vec<String>) -> CmdResult<WorkbenchInventory> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = settings::update_state(|state| {
+            for path in paths {
+                let trimmed = path.trim();
+                if !trimmed.is_empty()
+                    && !state
+                        .imported_files
+                        .iter()
+                        .any(|existing| existing == trimmed)
+                {
+                    state.imported_files.push(trimmed.to_string());
+                }
+            }
+        })
+        .map_err(flatten)?;
+        build_workbench(&state, None)
+    })
+    .await
+    .map_err(|error| format!("Import failed: {error}"))?
+}
+
+/// Unpin imported file paths from the workbench without modifying files on disk.
+#[tauri::command]
+async fn remove_imported_files(paths: Vec<String>) -> CmdResult<WorkbenchInventory> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = settings::update_state(|state| {
+            state
+                .imported_files
+                .retain(|existing| !paths.iter().any(|target| target == existing));
+        })
+        .map_err(flatten)?;
+        build_workbench(&state, None)
+    })
+    .await
+    .map_err(|error| format!("Remove failed: {error}"))?
 }
 
 /// Scan a directory for certificate artifacts so the UI can offer real paths
@@ -186,8 +300,12 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             run_op,
+            preview_target,
             list_actions,
             load_session,
+            load_workbench,
+            import_workbench_files,
+            remove_imported_files,
             scan_workspace,
             default_export_dir,
             validation_history,

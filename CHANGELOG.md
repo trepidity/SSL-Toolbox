@@ -6,6 +6,16 @@ All notable changes to ssl-toolbox are documented here.
 
 ## [Unreleased]
 
+---
+
+## v2.2.0 — 2026-12-18
+
+### feat: redesign desktop GUI as an Asset-First Master-Detail Workbench (`558bf8e`) — closes #6
+
+Replaces the 21-form sidebar with a workbench that groups keys, CSRs and certificates by public key, guards unsaved config edits and brings Sectigo orders, command previews, host verification and inspection into one workspace.
+The CLI and desktop now refuse to overwrite generated files, validate signed CSRs and collected certificates against available request identities, require IP SANs for IP targets and verify the server on the authenticated LDAPS connection.
+Reference [#6](https://github.com/trepidity/SSL-Toolbox/issues/6) for full context.
+
 ### feat: endpoint risk verdict, post-quantum readiness and weak-crypto findings in verify output (`d54b0b5`) — closes #1
 
 Implements EPV-REQ-001, EPV-REQ-002 and EPV-REQ-003 for the CLI. `verify-*` now

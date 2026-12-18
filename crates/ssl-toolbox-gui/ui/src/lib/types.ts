@@ -292,6 +292,55 @@ export interface SessionState {
   recentJobs: JobRecord[];
   csrDefaults: CsrDefaults;
   caRequests: CaRequestRecord[];
+  workspaceRoot: string | null;
+  importedFiles: string[];
+}
+
+export interface KeysetArtifacts {
+  config: string | null;
+  key: string | null;
+  csr: string | null;
+  cert: string | null;
+  chain: string | null;
+  pfx: string | null;
+  legacyPfx: string | null;
+}
+
+export type KeysetStatus = "complete" | "caPending" | "spkiMismatch" | "incomplete" | "configOnly";
+
+export interface KeysetRecord {
+  id: string;
+  stem: string;
+  directory: string;
+  commonName: string;
+  hasCommonName: boolean;
+  sans: string[];
+  issuer: string | null;
+  serialNumber: string | null;
+  notBefore: string | null;
+  notAfter: string | null;
+  spkiSha256: string | null;
+  csrCertSpkiMatch: boolean | null;
+  status: KeysetStatus;
+  artifacts: KeysetArtifacts;
+  caRequest: CaRequestRecord | null;
+  linkedEndpoint: Pick<EndpointVerification, "host" | "port" | "protocol"> | null;
+  metadataErrors: string[];
+}
+
+export interface ConfigRecord {
+  path: string;
+  name: string;
+  directory: string;
+  summary: ConfigSummary;
+}
+
+export interface WorkbenchInventory {
+  root: string;
+  totalFiles: number;
+  truncated: boolean;
+  keysets: KeysetRecord[];
+  configs: ConfigRecord[];
 }
 
 export interface WorkspaceFile {
@@ -556,14 +605,14 @@ export type OpOutcome =
   | { outcome: "configWritten"; path: string }
   | { outcome: "configLoaded"; path: string; text: string; summary: ConfigSummary }
   | { outcome: "configSaved"; path: string; backup: string | null; summary: ConfigSummary }
-  | { outcome: "certInspected"; path: string; chain: CertDetails[] }
+  | { outcome: "certInspected"; path: string; chain: CertDetails[]; leafIndex: number }
   | { outcome: "csrInspected"; path: string; commonName: string; sans: string[]; pem: string }
   | { outcome: "pfxInspected"; path: string; details: PfxDetails }
   | ({ outcome: "endpointVerified" } & EndpointVerification)
   | { outcome: "formatConverted"; output: string; format: string }
   | { outcome: "formatIdentified"; path: string; format: CertFormat; description: string }
   | { outcome: "caProfilesListed"; provider: string; profiles: CertProfile[] }
-  | { outcome: "caCsrSubmitted"; requestId: string; path: string | null }
+  | { outcome: "caCsrSubmitted"; requestId: string; path: string | null; warnings: string[] }
   | { outcome: "caRequestsListed"; requests: CaRequestRecord[] }
   | {
       outcome: "caCertificatesFound";

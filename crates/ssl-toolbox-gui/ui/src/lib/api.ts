@@ -1,10 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   ActionInfo,
+  EndpointProtocol,
   OpOutcome,
   OpRequest,
   SessionState,
   ValidationAuditEntry,
+  WorkbenchInventory,
   WorkspaceSnapshot,
 } from "./types";
 
@@ -31,8 +33,39 @@ export async function listActions(): Promise<ActionInfo[]> {
   return invoke<ActionInfo[]>("list_actions");
 }
 
+export function previewTarget(protocol: EndpointProtocol, host: string, port: number | null) {
+  return invoke<[string, number] | null>("preview_target", { protocol, host, port });
+}
+
 export async function loadSession(): Promise<SessionState> {
   return invoke<SessionState>("load_session");
+}
+
+export async function loadWorkbench(root?: string, persist = false): Promise<WorkbenchInventory> {
+  try {
+    return await invoke<WorkbenchInventory>("load_workbench", {
+      root: root ?? null,
+      persist,
+    });
+  } catch (error) {
+    throw normalizeError(error);
+  }
+}
+
+export async function importWorkbenchFiles(paths: string[]): Promise<WorkbenchInventory> {
+  try {
+    return await invoke<WorkbenchInventory>("import_workbench_files", { paths });
+  } catch (error) {
+    throw normalizeError(error);
+  }
+}
+
+export async function removeImportedFiles(paths: string[]): Promise<WorkbenchInventory> {
+  try {
+    return await invoke<WorkbenchInventory>("remove_imported_files", { paths });
+  } catch (error) {
+    throw normalizeError(error);
+  }
 }
 
 export async function scanWorkspace(root?: string): Promise<WorkspaceSnapshot> {

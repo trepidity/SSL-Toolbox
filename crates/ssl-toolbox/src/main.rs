@@ -765,14 +765,14 @@ fn verify(
     }
 
     if let Some(path) = out.as_deref() {
-        std::fs::write(
+        ssl_toolbox_core::write_new_artifact(
             path,
             display::strip_ansi(&render_verify_results_report(
                 &report_text,
                 Some(&verification.audit),
-            )),
-        )
-        .with_context(|| format!("Failed to write verify results to {path}"))?;
+            ))
+            .as_bytes(),
+        )?;
         println!("Saved report to {path}");
     }
 
@@ -837,8 +837,7 @@ fn report_saving(result: OpResult, out: Option<&str>) -> Result<()> {
     print!("{rendered}");
     if let Some(path) = out {
         // EPV-ADR-027: the file is plain text; only the terminal gets colour.
-        std::fs::write(path, display::strip_ansi(&rendered))
-            .with_context(|| format!("Failed to write output to {path}"))?;
+        ssl_toolbox_core::write_new_artifact(path, display::strip_ansi(&rendered).as_bytes())?;
         println!("Saved output to {path}");
     }
     Ok(())
@@ -923,15 +922,25 @@ fn render_outcome(outcome: OpOutcome) -> String {
             rendered.push('\n');
             rendered
         }
-        OpOutcome::CaCsrSubmitted { request_id, path } => match path {
-            Some(path) => {
-                format!("Success: CSR submitted. Request ID {request_id} saved to {path}\n")
+        OpOutcome::CaCsrSubmitted {
+            request_id,
+            path,
+            warnings,
+        } => {
+            let mut message = format!("Success: CSR submitted. Request ID {request_id}");
+            if let Some(path) = path {
+                message.push_str(&format!(" saved to {path}"));
+            } else if warnings.is_empty() {
+                message.push_str(
+                    "\nRecorded in the workspace; `ssl-toolbox ca requests` lists it again.",
+                );
             }
-            None => format!(
-                "Success: CSR submitted. Request ID {request_id}\n\
-                 Recorded in the workspace; `ssl-toolbox ca requests` lists it again.\n"
-            ),
-        },
+            for warning in warnings {
+                message.push_str(&format!("\nWarning: {warning}"));
+            }
+            message.push('\n');
+            message
+        }
         OpOutcome::CaCertCollected { path, .. } => {
             format!("Success: Certificate collected to {path}\n")
         }

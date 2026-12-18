@@ -15,11 +15,23 @@ import { useOp } from "../lib/useOp";
 const PFX_FILTERS = [{ name: "PKCS#12", extensions: ["pfx", "p12"] }];
 const CERT_FILTERS = [{ name: "Certificate", extensions: ["crt", "cer", "pem"] }];
 
-export function CreatePfxView() {
-  const [key, setKey] = useState("");
-  const [cert, setCert] = useState("");
-  const [chain, setChain] = useState("");
-  const [out, setOut] = useState("");
+export function CreatePfxView({
+  initialKey = "",
+  initialCert = "",
+  initialChain = "",
+  initialOut = "",
+  onDone,
+}: {
+  initialKey?: string;
+  initialCert?: string;
+  initialChain?: string;
+  initialOut?: string;
+  onDone?: () => void;
+} = {}) {
+  const [key, setKey] = useState(initialKey);
+  const [cert, setCert] = useState(initialCert);
+  const [chain, setChain] = useState(initialChain);
+  const [out, setOut] = useState(initialOut);
   const [legacy, setLegacy] = useState(false);
   const keyPassword = useSecret();
   const pfxPassword = useSecret();
@@ -28,7 +40,7 @@ export function CreatePfxView() {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     try {
-      await op.run({
+      const result = await op.run({
         op: "createPfx",
         key,
         cert,
@@ -38,6 +50,7 @@ export function CreatePfxView() {
         pfxPassword: pfxPassword.value,
         legacy,
       });
+      if (result) onDone?.();
     } finally {
       clearSecrets(keyPassword, pfxPassword);
     }
@@ -121,9 +134,17 @@ export function CreatePfxView() {
   );
 }
 
-export function LegacyPfxView() {
-  const [input, setInput] = useState("");
-  const [out, setOut] = useState("");
+export function LegacyPfxView({
+  initialInput = "",
+  initialOut = "",
+  onDone,
+}: {
+  initialInput?: string;
+  initialOut?: string;
+  onDone?: () => void;
+} = {}) {
+  const [input, setInput] = useState(initialInput);
+  const [out, setOut] = useState(initialOut);
   const inputPassword = useSecret();
   const outputPassword = useSecret();
   const op = useOp();
@@ -131,13 +152,14 @@ export function LegacyPfxView() {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     try {
-      await op.run({
+      const result = await op.run({
         op: "convertPfxToLegacy",
         input,
         out,
         inputPassword: inputPassword.value,
         outputPassword: outputPassword.value,
       });
+      if (result) onDone?.();
     } finally {
       clearSecrets(inputPassword, outputPassword);
     }
@@ -195,8 +217,8 @@ export function LegacyPfxView() {
   );
 }
 
-export function ConvertView() {
-  const [input, setInput] = useState("");
+export function ConvertView({ initialInput = "" }: { initialInput?: string } = {}) {
+  const [input, setInput] = useState(initialInput);
   const [output, setOutput] = useState("");
   const [format, setFormat] = useState("pem");
   const op = useOp();
@@ -244,8 +266,8 @@ export function ConvertView() {
   );
 }
 
-export function IdentifyView() {
-  const [input, setInput] = useState("");
+export function IdentifyView({ initialInput = "" }: { initialInput?: string } = {}) {
+  const [input, setInput] = useState(initialInput);
   const op = useOp();
 
   async function submit(event: React.FormEvent) {

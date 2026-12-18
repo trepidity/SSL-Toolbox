@@ -57,6 +57,23 @@ fn validate_hostname(ssl: &SslRef, hostname: &str) -> ValidationResult {
         }
     };
 
+    if let Ok(address) = hostname.parse::<std::net::IpAddr>() {
+        let matched = cert.subject_alt_names().is_some_and(|names| {
+            names.iter().any(|name| match address {
+                std::net::IpAddr::V4(ip) => name.ipaddress() == Some(ip.octets().as_slice()),
+                std::net::IpAddr::V6(ip) => name.ipaddress() == Some(ip.octets().as_slice()),
+            })
+        });
+        return ValidationResult {
+            passed: matched,
+            message: if matched {
+                format!("matches IP SAN {address}")
+            } else {
+                format!("{address} does not match any IP SAN")
+            },
+        };
+    }
+
     // Check SANs first (RFC 6125)
     if let Some(san_ext) = cert.subject_alt_names() {
         let mut has_san_dns = false;
@@ -216,7 +233,7 @@ fn validate_chain(ssl: &SslRef) -> ValidationResult {
     }
 }
 
-fn initialize_openssl_cert_env() {
+pub(crate) fn initialize_openssl_cert_env() {
     OPENSSL_CERT_ENV_INIT.call_once(|| {
         // OpenSSL in the vendored Rust build does not automatically discover the platform trust
         // store everywhere. Probe once and populate SSL_CERT_FILE / SSL_CERT_DIR for this process.

@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import {
   Badge,
   Banner,
   CertChain,
   Checkbox,
+  CopyButton,
   Empty,
   Field,
   Panel,
@@ -12,11 +13,15 @@ import {
   SubmitButton,
   ValidationChecks,
 } from "../components";
+import { ResizableSplit } from "../components/ResizableSplit";
 import { clearSecrets, useSecret } from "../lib/secrets";
 import { useOp } from "../lib/useOp";
+import { previewTarget } from "../lib/api";
+import { shellQuote, verifyCommand } from "../lib/workbenchNav";
 import type {
   CryptoAssessment,
   EndpointProtocol,
+  EndpointVerification,
   FindingSeverity,
   PqStatus,
   RiskLevel,
@@ -105,9 +110,20 @@ function SecurityAssessment({ assessment }: { assessment: CryptoAssessment }) {
   );
 }
 
-export function VerifyView({ protocol }: { protocol: EndpointProtocol }) {
-  const [host, setHost] = useState("");
-  const [port, setPort] = useState<string>(String(DEFAULT_PORT[protocol]));
+export function VerifyView({
+  protocol,
+  initialHost = "",
+  initialPort,
+  onVerified,
+}: {
+  protocol: EndpointProtocol;
+  initialHost?: string;
+  initialPort?: number;
+  onVerified?: (result: EndpointVerification) => void;
+}) {
+  const [host, setHost] = useState(initialHost);
+  const [port, setPort] = useState(String(initialPort ?? DEFAULT_PORT[protocol]));
+  const [command, setCommand] = useState("");
   const [verify, setVerify] = useState(true);
   const [fullScan, setFullScan] = useState(false);
   const [exportCerts, setExportCerts] = useState(false);
@@ -117,11 +133,28 @@ export function VerifyView({ protocol }: { protocol: EndpointProtocol }) {
   const bindPassword = useSecret();
   const op = useOp();
 
+  useLayoutEffect(() => {
+    setCommand("");
+    if (!host.trim()) return;
+    let current = true;
+    const delay = window.setTimeout(() => {
+      void previewTarget(protocol, host, port ? Number(port) : null)
+        .then((target) => {
+          if (current && target) setCommand(verifyCommand(protocol, ...target));
+        })
+        .catch(() => { if (current) setCommand(""); });
+    }, 180);
+    return () => {
+      current = false;
+      window.clearTimeout(delay);
+    };
+  }, [protocol, host, port]);
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const parsedPort = Number(port);
     try {
-      await op.run({
+      const result = await op.run({
         op: "verifyEndpoint",
         protocol,
         host,
@@ -137,33 +170,52 @@ export function VerifyView({ protocol }: { protocol: EndpointProtocol }) {
               }
             : null,
       });
+      if (result?.outcome === "endpointVerified") onVerified?.(result);
     } finally {
       clearSecrets(bindPassword);
     }
   }
 
   const found = op.outcome?.outcome === "endpointVerified" ? op.outcome : null;
+  const authenticated = ldapProbe && Boolean(bindDn || bindPassword.value);
+  const unsupportedExport = exportCerts && (protocol === "smtp" || !exportDir || /[\u0000-\u001f\u007f]/.test(exportDir));
+  const cliPreview = command && !unsupportedExport && [
+    command,
+    !verify ? "--no-verify" : "",
+    fullScan ? "--full-scan" : "",
+    ldapProbe && !authenticated ? "--ldap-config-test" : "",
+    exportCerts ? `--export-certs ${shellQuote(exportDir)}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
-    <div className="main-body">
-      <div className="pane">
-        <form className="form" onSubmit={submit}>
+    <ResizableSplit
+      storageKey="ssl-toolbox.verify-split-width"
+      side="left"
+      defaultSize={380}
+      minSize={290}
+      maxSize={580}
+      dividerLabel="Resize host verify form and results"
+      first={
+        <div className="wb-form-pane">
+          <form className="form" onSubmit={submit}>
           <Field label="Host" hint="A full URL works — scheme, path, and credentials are stripped.">
             <input
               type="text"
               value={host}
               placeholder={PLACEHOLDER[protocol]}
               spellCheck={false}
-              onChange={(e) => setHost(e.target.value)}
+              onChange={(event) => setHost(event.target.value)}
             />
           </Field>
-          <Field label="Port" hint="A port embedded in the host above takes precedence.">
+          <Field label="Port" hint="A non-default port here overrides a port in the host.">
             <input
               type="number"
               value={port}
               min={1}
               max={65535}
-              onChange={(e) => setPort(e.target.value)}
+              onChange={(event) => setPort(event.target.value)}
             />
           </Field>
           <Checkbox
@@ -228,15 +280,23 @@ export function VerifyView({ protocol }: { protocol: EndpointProtocol }) {
               disabled={!host || (exportCerts && !exportDir)}
             />
           </div>
-          {fullScan ? (
-            <span className="hint">
-              A full scan opens one connection per cipher suite and can take a minute.
-            </span>
-          ) : null}
-        </form>
-      </div>
-
-      <div className="pane">
+            {fullScan ? (
+              <span className="hint">
+                A full scan opens one connection per cipher suite and can take a minute.
+              </span>
+            ) : null}
+          </form>
+          <div className="wb-cli-box" style={{ marginTop: 16 }}>
+            <div className="wb-cli-head">
+              <span>{authenticated ? "TLS only · authenticated LDAP probe omitted" : "Equivalent CLI"}</span>
+              {cliPreview && <CopyButton text={cliPreview} label="Copy CLI" />}
+            </div>
+            <code className="mono">{cliPreview || (unsupportedExport ? "No CLI preview for this export selection." : "Enter a valid host and port.")}</code>
+          </div>
+        </div>
+      }
+      second={
+        <div className="wb-results-pane">
         {op.error ? (
           <Banner tone="danger" title="Could not verify endpoint">
             {op.error}
@@ -416,7 +476,8 @@ export function VerifyView({ protocol }: { protocol: EndpointProtocol }) {
             detail="Connects, reports the negotiated cipher and full certificate chain, and diffs the result against the last time you checked."
           />
         ) : null}
-      </div>
-    </div>
+        </div>
+      }
+    />
   );
 }

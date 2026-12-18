@@ -245,17 +245,88 @@ fn extract_serial_number(cert: &X509Ref) -> String {
         .unwrap_or_else(|| "Unknown".to_string())
 }
 
+fn format_bytes_colon_hex(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
 fn format_fingerprint(cert: &X509Ref, digest: MessageDigest) -> String {
     cert.digest(digest)
         .ok()
-        .map(|bytes| {
-            bytes
-                .iter()
-                .map(|byte| format!("{byte:02X}"))
-                .collect::<Vec<_>>()
-                .join(":")
-        })
+        .map(|bytes| format_bytes_colon_hex(&bytes))
         .unwrap_or_else(|| "Unknown".to_string())
+}
+
+/// SHA-256 fingerprint of a SubjectPublicKeyInfo (SPKI) structure as colon-hex.
+pub fn spki_sha256_hex(pkey: &openssl::pkey::PKeyRef<openssl::pkey::Public>) -> Result<String> {
+    let der = pkey
+        .public_key_to_der()
+        .context("Failed to encode SubjectPublicKeyInfo as DER")?;
+    let digest = openssl::hash::hash(MessageDigest::sha256(), &der)
+        .context("Failed to hash SubjectPublicKeyInfo")?;
+    Ok(format_bytes_colon_hex(&digest))
+}
+
+fn parse_cert_bundle(bytes: &[u8]) -> Result<Vec<X509>> {
+    match X509::stack_from_pem(bytes) {
+        Ok(certs) if !certs.is_empty() => Ok(certs),
+        _ => Ok(vec![X509::from_der(bytes).context(
+            "Failed to parse certificate file (tried PEM and DER)",
+        )?]),
+    }
+}
+
+fn bundle_leaf_index(certs: &[X509]) -> usize {
+    if certs.len() <= 1 {
+        0
+    } else {
+        certs
+            .iter()
+            .rposition(|cert| !issues_any_other(cert, certs))
+            .unwrap_or(certs.len() - 1)
+    }
+}
+
+pub(crate) fn split_cert_bundle(bytes: &[u8]) -> Result<(X509, Vec<X509>)> {
+    let mut certs = parse_cert_bundle(bytes)?;
+    let index = bundle_leaf_index(&certs);
+    Ok((certs.remove(index), certs))
+}
+
+pub fn leaf_details_and_spki(bytes: &[u8]) -> Result<(CertDetails, String)> {
+    let (cert, _) = split_cert_bundle(bytes)?;
+    let key = cert.public_key()?;
+    Ok((x509_to_cert_details(&cert), spki_sha256_hex(&key)?))
+}
+
+pub fn spki_sha256_from_cert_bytes(bytes: &[u8]) -> Result<String> {
+    let (cert, _) = split_cert_bundle(bytes)?;
+    let pkey = cert
+        .public_key()
+        .context("Failed to read certificate public key")?;
+    spki_sha256_hex(&pkey)
+}
+
+pub fn spki_sha256_from_pkcs7(bytes: &[u8], der: bool) -> Result<String> {
+    use openssl::pkcs7::Pkcs7;
+    let bundle = if der {
+        Pkcs7::from_der(bytes)
+    } else {
+        Pkcs7::from_pem(bytes)
+    }?;
+    let certificates = bundle
+        .signed()
+        .and_then(|signed| signed.certificates())
+        .context("Missing PKCS#7 certificates")?;
+    let certs: Vec<_> = certificates.iter().map(X509Ref::to_owned).collect();
+    let leaf = certs
+        .get(bundle_leaf_index(&certs))
+        .context("Empty PKCS#7 certificate set")?;
+    let key = leaf.public_key()?;
+    spki_sha256_hex(&key)
 }
 
 /// Convert an X509Ref to a CertDetails struct. Single canonical implementation.
@@ -531,25 +602,23 @@ pub fn extract_chain_from_ssl(ssl: &SslRef) -> Vec<CertDetails> {
 
 /// Parse a certificate file (PEM or DER) and return ordered chain details.
 pub fn extract_cert_chain_details(cert_file_content: &[u8]) -> Result<Vec<CertDetails>> {
-    let all_certs = X509::stack_from_pem(cert_file_content)
-        .or_else(|_| X509::from_der(cert_file_content).map(|cert| vec![cert]))
-        .context("Failed to parse certificate file (tried PEM and DER)")?;
+    inspect_cert_bundle(cert_file_content).map(|(chain, _)| chain)
+}
 
-    if all_certs.is_empty() {
-        return Err(anyhow::anyhow!("No certificates found in file"));
-    }
-
+pub fn inspect_cert_bundle(cert_file_content: &[u8]) -> Result<(Vec<CertDetails>, usize)> {
+    let all_certs = parse_cert_bundle(cert_file_content)?;
+    let leaf_index = bundle_leaf_index(&all_certs);
     let cert_details_list = all_certs
         .iter()
         .map(|cert| x509_to_cert_details(cert))
         .collect();
 
-    Ok(cert_details_list)
+    Ok((cert_details_list, leaf_index))
 }
 
 /// Parse a single PEM certificate and return its details.
 pub fn extract_cert_details(cert_content: &str) -> Result<CertDetails> {
-    let cert = X509::from_pem(cert_content.as_bytes()).context("Failed to parse certificate")?;
+    let (cert, _) = split_cert_bundle(cert_content.as_bytes())?;
     Ok(x509_to_cert_details(&cert))
 }
 
@@ -1151,5 +1220,28 @@ mod tests {
         );
         assert_eq!(spki_algorithm_oid(&der[..10]), None);
         assert_eq!(spki_algorithm_oid(&[]), None);
+    }
+
+    // Preserve key identity across issuance so renewed certificates do not falsely mismatch (Jared GO, review #17).
+    #[test]
+    fn spki_sha256_matches_same_key_across_certificates() {
+        let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+        let other = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+        let pem_a = self_signed_for_key(&key, MessageDigest::sha256())
+            .to_pem()
+            .unwrap();
+        let der_b = self_signed_for_key(&key, MessageDigest::sha256())
+            .to_der()
+            .unwrap();
+        let pem_c = self_signed_for_key(&other, MessageDigest::sha256())
+            .to_pem()
+            .unwrap();
+
+        let fp_a = spki_sha256_from_cert_bytes(&pem_a).unwrap();
+        let fp_b = spki_sha256_from_cert_bytes(&der_b).unwrap();
+        let fp_c = spki_sha256_from_cert_bytes(&pem_c).unwrap();
+        assert_eq!(fp_a, fp_b);
+        assert_ne!(fp_a, fp_c);
+        assert_eq!(fp_a.split(':').count(), 32);
     }
 }

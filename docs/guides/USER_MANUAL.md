@@ -153,6 +153,8 @@ Every command accepts the global `--debug` flag for verbose output:
 ssl-toolbox --debug <command> [args]
 ```
 
+Choose unused filenames for new keys, CSRs, configs, PFX files, collected certificates, exports and reports. These operations do not overwrite existing files, including symbolic links. To edit an existing config with a backup, use `save-config` or the desktop config editor.
+
 ### init
 
 Generate template configuration files.
@@ -209,7 +211,8 @@ ssl-toolbox generate --conf openssl.cnf --key server.key --csr server.csr --pass
 - Reuses the specified key when it already exists
 - Prompts to create a new encrypted key when the specified key does not exist
 - CSR is signed with SHA-256
-- Reads subject fields from `[req_distinguished_name]` and SANs from `[alt_names]`
+- Follows `distinguished_name` and `req_extensions` in `[req]`, then `subjectAltName = @section` in the extensions section. The conventional defaults are `[req_distinguished_name]` and `[alt_names]`.
+- Missing referenced sections, inline SAN lists and unsupported SAN types stop generation. Workspace previews and generation do not follow `.include` or expand `$ENV::` values. Use a self-contained config to generate a CSR.
 - Supports all standard X.509 name fields: `C`, `ST`, `L`, `O`, `OU`, `CN`, `emailAddress`
 - SAN types: `DNS.N`, `IP.N`, `email.N`, `URI.N`
 
@@ -330,9 +333,8 @@ ssl-toolbox pfx --key server.key --cert server.crt --out server.pfx --legacy
 2. PFX export password (used to protect the output PFX)
 
 **Certificate chain handling:**
-- If the `.crt` file contains multiple PEM certificates, the tool treats the last certificate as the leaf and everything else as the chain.
-- If the `.crt` contains only one certificate, chain certs can be provided separately via `--chain`.
-- Both approaches can be combined.
+- A PEM chain can put the leaf first or last. The tool selects the last certificate that does not issue another certificate in the file, then includes the others as the chain.
+- `--chain` supplies intermediates only when the certificate file contains a single certificate.
 
 **When to use `--legacy`:** Older systems like Windows Server 2012, Java 8, and some hardware appliances cannot read modern PFX files. The `--legacy` flag uses TripleDES-SHA1 encryption for compatibility.
 
@@ -497,6 +499,8 @@ ssl-toolbox verify-ldaps --host ldap.example.com --fail-on interim
 | `--export-certs DIR` | No | Save the returned certificate chain as one PEM file per certificate in `DIR` |
 | `--fail-on LEVEL` | No | Exit with status 3 when the endpoint risk is at or above `LEVEL` (`at-risk` or `interim`) |
 
+For all verification commands, a literal IP address must match an IP subject alternative name (SAN). A DNS SAN or common name containing the same text does not count. `--no-verify` skips the diagnostic chain check only. An authenticated LDAP bind always verifies trust and identity on the actual bind connection, including when `--ldap-port` selects another port.
+
 ### verify-smtp
 
 Verify a TLS certificate via SMTP STARTTLS.
@@ -575,25 +579,23 @@ Authenticates with Sectigo using your OAuth credentials, fetches available SSL c
 Submit a CSR to Sectigo for signing. *(Requires `sectigo` feature.)*
 
 ```bash
-ssl-toolbox ca submit --csr server.csr --out signed.crt
-ssl-toolbox ca submit --csr server.csr --out signed.crt --description "Production cert"
-ssl-toolbox ca submit --csr server.csr --out signed.crt --product-code 4491
+ssl-toolbox ca submit --csr server.csr
+ssl-toolbox ca submit --csr server.csr --out request-id.txt --description "Production cert"
+ssl-toolbox ca submit --csr server.csr --product-code 4491
 ```
 
 | Flag | Required | Description |
 |---|---|---|
-| `--csr`, `-c` | Yes | Path to CSR file |
-| `--out`, `-o` | Yes | Output path for signed certificate |
+| `--csr`, `-c` | Yes | One signed PEM CSR, without other PEM blocks |
+| `--out`, `-o` | No | New file for the returned request ID, not the certificate |
 | `--description`, `-d` | No | Comment/description attached to the certificate order |
 | `--product-code`, `-p` | No | Sectigo certificate type ID (uses config default if omitted) |
+| `--term-days` | No | Lifetime in days allowed by the profile |
 
 **Behavior:**
-1. Displays CSR details (CN, SANs) for review
-2. Authenticates with Sectigo OAuth
-3. Submits CSR with the selected product code and maximum available term
-4. Waits 20 seconds for certificate processing
-5. Downloads the signed certificate in PEM format
-6. Displays the certificate details and saves to the output path
+1. Validates the CSR and its signature locally before contacting Sectigo.
+2. Submits the request and prints the returned ID. Save this ID for `ca collect`; `ca requests` lists locally remembered orders.
+3. If a description update, local history write or optional ID file write fails after enrollment, the tool prints a warning alongside the ID. Do not resubmit just to retry that step.
 
 If `--product-code` is not set and `SECTIGO_PRODUCT_CODE` is not in the environment or config, the submission fails. Run `ssl-toolbox ca list-profiles` to see the available product codes, or pick one in the desktop app's CA screens.
 
@@ -610,13 +612,17 @@ ssl-toolbox ca collect --id 12345 --out cert.crt --format chain
 |---|---|---|
 | `--id`, `-i` | Yes | Sectigo SSL request ID |
 | `--out`, `-o` | Yes | Output file path |
-| `--format`, `-f` | No | Download format: `pem` (default), `chain`, or `pkcs7` |
+| `--format`, `-f` | No | Download format (default: `chain`) |
 
-| Format | Sectigo API value | Contents |
-|---|---|---|
-| `pem` | `x509` | End-entity certificate only |
-| `chain` | `x509CO` | Certificate + intermediate chain |
-| `pkcs7` | `pkcs7` | PKCS#7 bundle |
+| Format | Contents |
+|---|---|
+| `cert` | End-entity certificate only (PEM) |
+| `cert-issuer-after` | Certificate followed by its issuer (PEM) |
+| `chain` | Certificate and chain (PEM) |
+| `pkcs7`, `pkcs7-pem` | PKCS#7 bundle (binary DER or PEM, respectively) |
+| `intermediates`, `root-first` | Issuers only, with the root last or first, respectively |
+
+For a remembered order, collection compares the leaf public key with the stored CSR fingerprint before writing. Older records may need the original CSR file. A mismatch stops the write. There is no CSR comparison for issuer-only formats or IDs without a local order.
 
 ---
 
@@ -747,8 +753,11 @@ If `myserver.key` does not exist yet, the tool offers to create it before genera
 **Prerequisites:** Configure Sectigo credentials in `.env` and settings in `.ssl-toolbox/sectigo.json`.
 
 ```bash
-# Submit CSR and download signed certificate
-ssl-toolbox ca submit --csr myserver.csr --out myserver.crt --description "Production web server"
+# Submit once and save the request ID
+ssl-toolbox ca submit --csr myserver.csr --out request-id.txt --description "Production web server"
+
+# After issuance, collect the signed certificate and chain
+ssl-toolbox ca collect --id "$(cat request-id.txt)" --out myserver.crt
 
 # Create PFX for deployment
 ssl-toolbox pfx --key myserver.key --cert myserver.crt --out myserver.pfx
@@ -943,7 +952,7 @@ cargo build --release -p ssl-toolbox
 
 ### Certificate chain issues with PFX
 
-When a `.crt` file contains multiple certificates (chain), the tool uses the **last** certificate in the file as the leaf. If your chain order has the leaf first, this may select the wrong certificate. Ensure chain files are ordered with intermediates first and the leaf last, or provide the chain separately:
+Both leaf-first and issuer-first chains work. If a file includes multiple unrelated certificates, leaf selection is ambiguous. Use the individual certificate that matches your private key and provide the intermediates separately:
 
 ```bash
 ssl-toolbox pfx --key server.key --cert leaf-only.crt --out server.pfx --chain intermediates.crt
@@ -964,9 +973,9 @@ The tool uses a 10-second timeout for both TCP connection and TLS handshake. If 
 
 ### Debug output
 
-Add `--debug` to any command for verbose output including HTTP request/response details, TLS negotiation info, and internal state:
+Add `--debug` for additional diagnostics. Check the output for private hostnames and paths before sharing it:
 
 ```bash
 ssl-toolbox --debug verify-https --host example.com
-ssl-toolbox --debug ca submit --csr server.csr --out signed.crt
+ssl-toolbox --debug ca requests
 ```

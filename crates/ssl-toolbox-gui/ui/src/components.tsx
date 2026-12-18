@@ -487,7 +487,6 @@ export function CertCard({
   );
 }
 
-/** Leaf → intermediates → root, rendered in the reconstructed path order. */
 /**
  * `leafLabel` names the end-entity certificate. It defaults to the server case
  * because that is what this toolbox is pointed at, but a chain from a client
@@ -495,15 +494,17 @@ export function CertCard({
  */
 export function CertChain({
   chain,
+  leafIndex = 0,
   leafLabel = "Server certificate",
 }: {
   chain: CertDetails[];
+  leafIndex?: number;
   leafLabel?: string;
 }) {
   return (
     <div className="chain">
       {chain.map((cert, index) => {
-        const isLeaf = index === 0;
+        const isLeaf = index === leafIndex;
         // A certificate is only a root when it signed itself. Treating the last
         // element as the root is wrong for the common case: servers usually send
         // the intermediate and omit the root entirely.
@@ -519,7 +520,7 @@ export function CertChain({
 
         return (
           <div key={`${cert.sha256_fingerprint}-${index}`}>
-            {index > 0 ? <div className="chain-link">└─ issued by</div> : null}
+            {index > 0 && chain[index - 1].issuer === cert.common_name ? <div className="chain-link">└─ issued by</div> : null}
             <CertCard cert={cert} role={role} emphasis={isLeaf} />
           </div>
         );

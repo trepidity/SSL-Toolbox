@@ -195,8 +195,7 @@ pub fn export_cert_chain_pem(result: &TlsCheckResult, dir: &Path) -> Result<Vec<
             idx + 1,
             role
         ));
-        std::fs::write(&path, pem.as_bytes())
-            .with_context(|| format!("Failed to write certificate PEM to {}", path.display()))?;
+        ssl_toolbox_core::write_new_artifact(&path, pem.as_bytes())?;
         exported.push(path);
     }
 

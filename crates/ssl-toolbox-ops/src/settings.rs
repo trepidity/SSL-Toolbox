@@ -1,5 +1,6 @@
 use crate::audit::ValidationAuditEntry;
 use crate::workflow::{CaRequestRecord, JobRecord, WorkflowMemory};
+use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use ssl_toolbox_core::CsrDefaults;
 use std::collections::BTreeMap;
@@ -29,6 +30,14 @@ pub struct UiState {
     /// CSRs submitted to a CA, newest first.
     #[serde(default)]
     pub ca_requests: Vec<CaRequestRecord>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ca_request_spki: BTreeMap<String, String>,
+    /// Last directory opened in the GUI workbench.
+    #[serde(default)]
+    pub workspace_root: Option<String>,
+    /// Individual certificate/key/config files imported into the workbench from outside the root.
+    #[serde(default)]
+    pub imported_files: Vec<String>,
 }
 
 impl UiState {
@@ -68,8 +77,27 @@ pub fn load_state() -> UiState {
     load_state_from(home_dir())
 }
 
-pub fn save_state(state: &UiState) -> anyhow::Result<()> {
-    save_state_to(home_dir(), state)
+pub fn read_state() -> anyhow::Result<UiState> {
+    let path = state_path_in(home_dir()).context("No home directory for workspace state")?;
+    read_state_file(&path)
+}
+
+pub fn update_state(edit: impl FnOnce(&mut UiState)) -> anyhow::Result<UiState> {
+    let home = home_dir();
+    let path = state_path_in(home.clone()).context("No home directory for workspace state")?;
+    let parent = path.parent().context("Missing state directory")?;
+    fs::create_dir_all(parent)?;
+    set_private_dir_permissions(parent)?;
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(false).read(true).write(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let lock = options.open(path.with_extension("lock"))?;
+    lock.lock().context("Could not lock workspace state")?;
+    let mut state = read_state_file(&path)?;
+    edit(&mut state);
+    save_state_to(home, &state).context("Could not persist workspace state")?;
+    Ok(state)
 }
 
 pub fn validation_log_path() -> Option<PathBuf> {
@@ -205,9 +233,15 @@ fn load_state_from(home: Option<PathBuf>) -> UiState {
         return UiState::default();
     };
 
+    read_state_file(&path).unwrap_or_default()
+}
+
+fn read_state_file(path: &Path) -> anyhow::Result<UiState> {
     match fs::read_to_string(path) {
-        Ok(contents) => serde_json::from_str(&contents).unwrap_or_default(),
-        Err(_) => UiState::default(),
+        Ok(contents) => serde_json::from_str(&contents)
+            .context("Invalid workspace state.json; original left intact"),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(UiState::default()),
+        Err(error) => Err(error).context("Unable to read workspace state.json"),
     }
 }
 
@@ -222,8 +256,22 @@ fn save_state_to(home: Option<PathBuf>, state: &UiState) -> anyhow::Result<()> {
     }
 
     let contents = serde_json::to_string_pretty(state)?;
-    write_private_file(&path, contents.as_bytes())?;
-    Ok(())
+    let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(&temporary)?;
+    let result = (|| -> std::io::Result<()> {
+        file.write_all(contents.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temporary, &path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    Ok(result?)
 }
 
 fn write_private_file(path: &Path, contents: &[u8]) -> anyhow::Result<()> {

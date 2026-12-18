@@ -12,6 +12,16 @@ pub trait CaPlugin: Send + Sync {
     /// Submit a CSR for signing. Returns a request/order ID.
     fn submit_csr(&self, csr_pem: &str, options: &SubmitOptions, debug: bool) -> Result<String>;
 
+    fn submit_csr_with_warnings(
+        &self,
+        csr_pem: &str,
+        options: &SubmitOptions,
+        debug: bool,
+        _warnings: &mut Vec<String>,
+    ) -> Result<String> {
+        self.submit_csr(csr_pem, options, debug)
+    }
+
     /// Collect/download a signed certificate by its request ID.
     ///
     /// Returns bytes rather than a `String` because one of the formats is DER.

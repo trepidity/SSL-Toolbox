@@ -3665,7 +3665,7 @@ dependencies = [
 
 [[package]]
 name = "ssl-toolbox"
-version = "2.1.4"
+version = "2.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3683,7 +3683,7 @@ dependencies = [
 
 [[package]]
 name = "ssl-toolbox-ca"
-version = "2.1.4"
+version = "2.2.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -3691,7 +3691,7 @@ dependencies = [
 
 [[package]]
 name = "ssl-toolbox-ca-sectigo"
-version = "2.1.4"
+version = "2.2.0"
 dependencies = [
  "anyhow",
  "dotenvy",
@@ -3703,7 +3703,7 @@ dependencies = [
 
 [[package]]
 name = "ssl-toolbox-core"
-version = "2.1.4"
+version = "2.2.0"
 dependencies = [
  "anyhow",
  "foreign-types 0.3.2",
@@ -3716,7 +3716,7 @@ dependencies = [
 
 [[package]]
 name = "ssl-toolbox-gui"
-version = "2.1.4"
+version = "2.2.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -3733,7 +3733,7 @@ dependencies = [
 
 [[package]]
 name = "ssl-toolbox-ops"
-version = "2.1.4"
+version = "2.2.0"
 dependencies = [
  "anyhow",
  "serde",

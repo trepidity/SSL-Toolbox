@@ -4,6 +4,7 @@ import { loadSession, runOp } from "../lib/api";
 import type { CaRequestRecord, CertProfile } from "../lib/types";
 import { COLLECT_FORMATS } from "../lib/types";
 import { useOp } from "../lib/useOp";
+import { certificateDestination } from "../lib/workbenchNav";
 
 /**
  * CA operations reach the network with the credentials resolved by
@@ -44,8 +45,14 @@ function useProfiles() {
   return { profiles, busy, error, load };
 }
 
-export function CaSubmitView() {
-  const [csr, setCsr] = useState("");
+export function CaSubmitView({
+  initialCsr = "",
+  onSubmitted,
+}: {
+  initialCsr?: string;
+  onSubmitted?: () => void;
+} = {}) {
+  const [csr, setCsr] = useState(initialCsr);
   const [out, setOut] = useState("");
   const [description, setDescription] = useState("");
   const [productCode, setProductCode] = useState("");
@@ -68,7 +75,7 @@ export function CaSubmitView() {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const parsedTerm = Number(termDays);
-    await op.run({
+    const result = await op.run({
       op: "caSubmitCsr",
       csr,
       out: out || null,
@@ -76,6 +83,7 @@ export function CaSubmitView() {
       productCode: productCode || null,
       termDays: termDays && Number.isFinite(parsedTerm) ? parsedTerm : null,
     });
+    if (result) onSubmitted?.();
   }
 
   const terms = selected?.terms ?? [];
@@ -179,7 +187,7 @@ export function CaSubmitView() {
         ) : null}
         {op.outcome?.outcome === "caCsrSubmitted" ? (
           <Banner
-            tone="ok"
+            tone={op.outcome.warnings.length ? "warn" : "ok"}
             title="CSR submitted"
             aside={<CopyButton text={op.outcome.requestId} label="Copy ID" />}
           >
@@ -189,9 +197,10 @@ export function CaSubmitView() {
                 {" "}
                 saved to <code>{op.outcome.path}</code>
               </>
-            ) : (
+            ) : op.outcome.warnings.length === 0 ? (
               " — saved here and available on the Collect screen."
-            )}
+            ) : null}
+            {op.outcome.warnings.map((warning) => <div key={warning}>{warning}</div>)}
           </Banner>
         ) : null}
         {!op.error && !op.outcome && !profileError ? (
@@ -205,9 +214,17 @@ export function CaSubmitView() {
   );
 }
 
-export function CaCollectView() {
-  const [requestId, setRequestId] = useState("");
-  const [out, setOut] = useState("");
+export function CaCollectView({
+  initialRequestId = "",
+  initialOut = "",
+  onCollected,
+}: {
+  initialRequestId?: string;
+  initialOut?: string;
+  onCollected?: () => void;
+} = {}) {
+  const [requestId, setRequestId] = useState(initialRequestId);
+  const [out, setOut] = useState(initialOut);
   const [format, setFormat] = useState("chain");
   const [past, setPast] = useState<CaRequestRecord[]>([]);
   const op = useOp();
@@ -222,9 +239,17 @@ export function CaCollectView() {
       });
   }, [op.outcome]);
 
+  function changeRequest(id: string) {
+    const order = past.find((record) => record.request_id === id);
+    setRequestId(id);
+    setOut(certificateDestination(order?.csr_path ?? ""));
+    op.reset();
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    await op.run({ op: "caCollectCert", requestId, out, format });
+    const result = await op.run({ op: "caCollectCert", requestId, out, format });
+    if (result) onCollected?.();
   }
 
   return (
@@ -238,7 +263,8 @@ export function CaCollectView() {
             >
               <select
                 value={past.some((record) => record.request_id === requestId) ? requestId : ""}
-                onChange={(event) => setRequestId(event.target.value)}
+                disabled={op.busy}
+                onChange={(event) => changeRequest(event.target.value)}
               >
                 <option value="">Choose a past request…</option>
                 {past.map((record) => (
@@ -257,7 +283,8 @@ export function CaCollectView() {
               type="text"
               value={requestId}
               spellCheck={false}
-              onChange={(e) => setRequestId(e.target.value)}
+              disabled={op.busy}
+              onChange={(event) => changeRequest(event.target.value)}
             />
           </Field>
 
