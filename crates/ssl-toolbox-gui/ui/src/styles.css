@@ -490,8 +490,8 @@ button.ghost {
 /* Key/value rows for certificate detail */
 .kv {
   display: grid;
-  gap: 3px 14px;
-  grid-template-columns: 132px 1fr;
+  gap: 5px 12px;
+  grid-template-columns: 112px minmax(0, 1fr);
 }
 
 .kv dt {
@@ -503,7 +503,9 @@ button.ghost {
   font-family: var(--mono);
   font-size: 12px;
   margin: 0;
-  overflow-wrap: anywhere;
+  min-width: 0;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .list {
@@ -1001,10 +1003,113 @@ button.ghost {
 .wb-dot.neutral { background: var(--text-muted); }
 
 .wb-shell {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Resizable split container + Meridian 1px divider with 8px hit area */
+.wb-resplit {
   display: grid;
   flex: 1;
-  grid-template-columns: 236px 1fr;
+  grid-template-columns: var(--split-cols);
+  height: 100%;
   min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  width: 100%;
+}
+
+.wb-resplit.is-dragging {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.wb-divider {
+  background: var(--border-subtle);
+  cursor: col-resize;
+  position: relative;
+  width: 1px;
+  z-index: 5;
+}
+
+.wb-divider::before {
+  bottom: 0;
+  content: "";
+  left: -4px;
+  position: absolute;
+  right: -4px;
+  top: 0;
+}
+
+.wb-divider:hover,
+.wb-divider.is-dragging,
+.wb-divider:focus-visible {
+  background: var(--border-focus);
+  outline: none;
+}
+
+.wb-col-body-fill {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.wb-editor-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 12px;
+}
+
+.wb-editor-pane > .panel.fill {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  margin-bottom: 0;
+  min-height: 360px;
+}
+
+.wb-editor-pane > .panel.fill > .panel-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.wb-editor-pane > .panel.fill .code-editor {
+  flex: 1 1 auto;
+  min-height: 280px;
+}
+
+.wb-editor-lede {
+  align-items: center;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  flex: none;
+  gap: 10px;
+  justify-content: space-between;
+  padding-bottom: 8px;
+}
+
+.wb-editor-path {
+  color: var(--text-secondary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-summary-pane {
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 12px;
 }
 
 .wb-shell .rail {
@@ -1595,6 +1700,16 @@ button.ghost {
 }
 
 @media (max-width: 960px) {
+  .wb-resplit {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .wb-divider {
+    display: none;
+  }
+
   .wb-split {
     grid-template-columns: 1fr;
     overflow-y: auto;

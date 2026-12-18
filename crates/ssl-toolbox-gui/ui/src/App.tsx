@@ -1,6 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useState } from "react";
 import { CommandPalette } from "./components/CommandPalette";
+import { ResizableSplit } from "./components/ResizableSplit";
 import {
   importWorkbenchFiles,
   listActions,
@@ -250,193 +251,203 @@ export default function App() {
         </div>
       </header>
 
-      {/* Shell Body: Flat 236px Side Rail + Dominant Outlet */}
-      <div className="wb-shell">
-        <nav className="rail" aria-label="Primary navigation">
-          <div>
-            <div className="rail-group">
-              <div className="rail-group-label">Inventory</div>
-              <button
-                type="button"
-                className="rail-item"
-                aria-current={route === "keysets"}
-                onClick={() => setRoute("keysets")}
-              >
-                <span className="glyph">◆</span>
-                <span className="rail-label">Keysets &amp; Stores</span>
-                <span className="rail-count mono">{inventory?.keysets.length ?? 0}</span>
-              </button>
-              <button
-                type="button"
-                className="rail-item"
-                aria-current={route === "configs"}
-                onClick={() => setRoute("configs")}
-              >
-                <span className="glyph">C</span>
-                <span className="rail-label">OpenSSL Configs</span>
-                <span className="rail-count mono">{inventory?.configs.length ?? 0}</span>
-              </button>
-              <button
-                type="button"
-                className="rail-item"
-                aria-current={route === "ca"}
-                onClick={() => setRoute("ca")}
-              >
-                <span className="glyph">A</span>
-                <span className="rail-label">CA Orders (Sectigo)</span>
-                <span className="rail-count mono">{caRequests.length}</span>
-              </button>
-            </div>
-
-            <div className="rail-group">
-              <div className="rail-group-label">Workflows</div>
-              <button
-                type="button"
-                className="rail-item"
-                aria-current={route === "recipes"}
-                onClick={() => setRoute("recipes")}
-              >
-                <span className="glyph">»</span>
-                <span className="rail-label">Recipes &amp; Commands</span>
-              </button>
-            </div>
-
-            <div className="rail-group">
-              <div className="rail-group-label">Independent Tools</div>
-              <button
-                type="button"
-                className="rail-item"
-                aria-current={route === "verify"}
-                onClick={() => setRoute("verify")}
-              >
-                <span className="glyph">→</span>
-                <span className="rail-label">Host Verify (TLS)</span>
-              </button>
-              <button
-                type="button"
-                className="rail-item"
-                aria-current={route === "inspect"}
-                onClick={() => setRoute("inspect")}
-              >
-                <span className="glyph">◦</span>
-                <span className="rail-label">Inspect / Paste PEM</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="rail-bottom">
-            <button
-              type="button"
-              className="rail-item"
-              aria-current={route === "audit"}
-              onClick={() => setRoute("audit")}
-            >
-              <span className="glyph">≡</span>
-              <span className="rail-label">Validation Audit Log</span>
-              <span className="rail-count mono">{recentJobs.length}</span>
-            </button>
-            <button
-              type="button"
-              className="rail-item"
-              aria-current={route === "settings"}
-              onClick={() => setRoute("settings")}
-            >
-              <span className="glyph">⚙</span>
-              <span className="rail-label">Settings &amp; Vault</span>
-            </button>
-          </div>
-        </nav>
-
-        <main className="wb-main">
-          {route === "keysets" ? (
-            <KeysetsWorkbench
-              inventory={inventory}
-              loading={loadingInventory}
-              selectedId={selectedKeysetId}
-              importedFiles={importedFiles}
-              onSelect={setSelectedKeysetId}
-              onNavigate={navigateTo}
-              onChangeRoot={pickWorkspaceFolder}
-              onImportFiles={pickImportFiles}
-              onRemoveImported={unpinImportedPaths}
-              onRefresh={() => void refreshInventory()}
-            />
-          ) : null}
-
-          {route === "configs" ? (
-            <ConfigsWorkbench
-              inventory={inventory}
-              initialPath={prefill?.configPath ?? ""}
-              onSaved={refreshAll}
-              onImportFiles={pickImportFiles}
-              onNavigate={navigateTo}
-            />
-          ) : null}
-
-          {route === "ca" ? (
-            <CaHub
-              activeTab={caTab}
-              onTabChange={setCaTab}
-              caRequests={caRequests}
-              prefill={prefill}
-              onNavigate={navigateTo}
-              onChanged={refreshAll}
-            />
-          ) : null}
-
-          {route === "recipes" ? (
-            <RecipesWorkbench
-              activeTab={recipeTab}
-              onTabChange={setRecipeTab}
-              defaults={defaults}
-              prefill={prefill}
-              onNavigate={navigateTo}
-              onMutated={refreshAll}
-            />
-          ) : null}
-
-          {route === "verify" ? (
-            <HostVerifyWorkbench
-              protocol={verifyProtocol}
-              onProtocolChange={setVerifyProtocol}
-              initialHost={prefill?.host ?? ""}
-              onVerified={refreshAll}
-            />
-          ) : null}
-
-          {route === "inspect" ? (
-            <InspectToolsWorkbench
-              activeTab={inspectTab}
-              onTabChange={setInspectTab}
-              prefill={prefill}
-            />
-          ) : null}
-
-          {route === "audit" ? (
-            <div className="wb-single">
-              <div className="wb-title-rail">
-                <span className="wb-title-text">Validation Audit Log &amp; Job History</span>
-                <span className="mono muted">~/.ssl-toolbox/validation-log.jsonl</span>
+      {/* Shell Body: Resizable Flat Side Rail + Dominant Outlet */}
+      <ResizableSplit
+        storageKey="ssl-toolbox.rail-width"
+        side="left"
+        defaultSize={232}
+        minSize={180}
+        maxSize={340}
+        className="wb-shell"
+        dividerLabel="Resize navigation sidebar"
+        first={
+          <nav className="rail" aria-label="Primary navigation">
+            <div>
+              <div className="rail-group">
+                <div className="rail-group-label">Inventory</div>
+                <button
+                  type="button"
+                  className="rail-item"
+                  aria-current={route === "keysets"}
+                  onClick={() => setRoute("keysets")}
+                >
+                  <span className="glyph">◆</span>
+                  <span className="rail-label">Keysets &amp; Stores</span>
+                  <span className="rail-count mono">{inventory?.keysets.length ?? 0}</span>
+                </button>
+                <button
+                  type="button"
+                  className="rail-item"
+                  aria-current={route === "configs"}
+                  onClick={() => setRoute("configs")}
+                >
+                  <span className="glyph">C</span>
+                  <span className="rail-label">OpenSSL Configs</span>
+                  <span className="rail-count mono">{inventory?.configs.length ?? 0}</span>
+                </button>
+                <button
+                  type="button"
+                  className="rail-item"
+                  aria-current={route === "ca"}
+                  onClick={() => setRoute("ca")}
+                >
+                  <span className="glyph">A</span>
+                  <span className="rail-label">CA Orders (Sectigo)</span>
+                  <span className="rail-count mono">{caRequests.length}</span>
+                </button>
               </div>
-              <div className="wb-scroll-body" style={{ padding: 16 }}>
-                <HistoryView recentJobs={recentJobs} />
+
+              <div className="rail-group">
+                <div className="rail-group-label">Workflows</div>
+                <button
+                  type="button"
+                  className="rail-item"
+                  aria-current={route === "recipes"}
+                  onClick={() => setRoute("recipes")}
+                >
+                  <span className="glyph">»</span>
+                  <span className="rail-label">Recipes &amp; Commands</span>
+                </button>
+              </div>
+
+              <div className="rail-group">
+                <div className="rail-group-label">Independent Tools</div>
+                <button
+                  type="button"
+                  className="rail-item"
+                  aria-current={route === "verify"}
+                  onClick={() => setRoute("verify")}
+                >
+                  <span className="glyph">→</span>
+                  <span className="rail-label">Host Verify (TLS)</span>
+                </button>
+                <button
+                  type="button"
+                  className="rail-item"
+                  aria-current={route === "inspect"}
+                  onClick={() => setRoute("inspect")}
+                >
+                  <span className="glyph">◦</span>
+                  <span className="rail-label">Inspect / Paste PEM</span>
+                </button>
               </div>
             </div>
-          ) : null}
 
-          {route === "settings" ? (
-            <div className="wb-single">
-              <div className="wb-title-rail">
-                <span className="wb-title-text">CA Settings &amp; Credential Vault</span>
-                <span className="mono muted">~/.ssl-toolbox/credentials.vault</span>
-              </div>
-              <div className="wb-scroll-body" style={{ padding: 16 }}>
-                <SettingsView onChanged={() => void refreshVault()} />
-              </div>
+            <div className="rail-bottom">
+              <button
+                type="button"
+                className="rail-item"
+                aria-current={route === "audit"}
+                onClick={() => setRoute("audit")}
+              >
+                <span className="glyph">≡</span>
+                <span className="rail-label">Validation Audit Log</span>
+                <span className="rail-count mono">{recentJobs.length}</span>
+              </button>
+              <button
+                type="button"
+                className="rail-item"
+                aria-current={route === "settings"}
+                onClick={() => setRoute("settings")}
+              >
+                <span className="glyph">⚙</span>
+                <span className="rail-label">Settings &amp; Vault</span>
+              </button>
             </div>
-          ) : null}
-        </main>
-      </div>
+          </nav>
+        }
+        second={
+          <main className="wb-main">
+            {route === "keysets" ? (
+              <KeysetsWorkbench
+                inventory={inventory}
+                loading={loadingInventory}
+                selectedId={selectedKeysetId}
+                importedFiles={importedFiles}
+                onSelect={setSelectedKeysetId}
+                onNavigate={navigateTo}
+                onChangeRoot={pickWorkspaceFolder}
+                onImportFiles={pickImportFiles}
+                onRemoveImported={unpinImportedPaths}
+                onRefresh={() => void refreshInventory()}
+              />
+            ) : null}
+
+            {route === "configs" ? (
+              <ConfigsWorkbench
+                inventory={inventory}
+                initialPath={prefill?.configPath ?? ""}
+                onSaved={refreshAll}
+                onImportFiles={pickImportFiles}
+                onNavigate={navigateTo}
+              />
+            ) : null}
+
+            {route === "ca" ? (
+              <CaHub
+                activeTab={caTab}
+                onTabChange={setCaTab}
+                caRequests={caRequests}
+                prefill={prefill}
+                onNavigate={navigateTo}
+                onChanged={refreshAll}
+              />
+            ) : null}
+
+            {route === "recipes" ? (
+              <RecipesWorkbench
+                activeTab={recipeTab}
+                onTabChange={setRecipeTab}
+                defaults={defaults}
+                prefill={prefill}
+                onNavigate={navigateTo}
+                onMutated={refreshAll}
+              />
+            ) : null}
+
+            {route === "verify" ? (
+              <HostVerifyWorkbench
+                protocol={verifyProtocol}
+                onProtocolChange={setVerifyProtocol}
+                initialHost={prefill?.host ?? ""}
+                onVerified={refreshAll}
+              />
+            ) : null}
+
+            {route === "inspect" ? (
+              <InspectToolsWorkbench
+                activeTab={inspectTab}
+                onTabChange={setInspectTab}
+                prefill={prefill}
+              />
+            ) : null}
+
+            {route === "audit" ? (
+              <div className="wb-single">
+                <div className="wb-title-rail">
+                  <span className="wb-title-text">Validation Audit Log &amp; Job History</span>
+                  <span className="mono muted">~/.ssl-toolbox/validation-log.jsonl</span>
+                </div>
+                <div className="wb-scroll-body" style={{ padding: 16 }}>
+                  <HistoryView recentJobs={recentJobs} />
+                </div>
+              </div>
+            ) : null}
+
+            {route === "settings" ? (
+              <div className="wb-single">
+                <div className="wb-title-rail">
+                  <span className="wb-title-text">CA Settings &amp; Credential Vault</span>
+                  <span className="mono muted">~/.ssl-toolbox/credentials.vault</span>
+                </div>
+                <div className="wb-scroll-body" style={{ padding: 16 }}>
+                  <SettingsView onChanged={() => void refreshVault()} />
+                </div>
+              </div>
+            ) : null}
+          </main>
+        }
+      />
 
       <CommandPalette
         open={paletteOpen}

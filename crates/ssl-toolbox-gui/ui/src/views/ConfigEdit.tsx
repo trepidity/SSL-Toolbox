@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { Badge, Banner, Empty, Panel, PathField, SubmitButton, sanKindInfo } from "../components";
+import { Badge, Banner, CopyButton, Empty, Panel, PathField, SubmitButton, sanKindInfo } from "../components";
+import { ResizableSplit } from "../components/ResizableSplit";
 import type { ConfigSummary } from "../lib/types";
 import { runOp } from "../lib/api";
 
@@ -13,9 +14,11 @@ import { runOp } from "../lib/api";
  */
 export function EditConfigView({
   initialPath = "",
+  embedded = false,
   onSaved,
 }: {
   initialPath?: string;
+  embedded?: boolean;
   onSaved?: () => void;
 } = {}) {
   const [path, setPath] = useState(initialPath);
@@ -84,9 +87,9 @@ export function EditConfigView({
     }
   }
 
-  return (
-    <div className="main-body">
-      <div className="pane">
+  const editorPane = (
+    <div className="wb-editor-pane">
+      {!embedded ? (
         <form className="form" onSubmit={load}>
           <PathField
             label="OpenSSL config"
@@ -100,60 +103,92 @@ export function EditConfigView({
             <SubmitButton busy={busy} label="Load" disabled={!path} />
           </div>
         </form>
+      ) : path ? (
+        <div className="wb-editor-lede">
+          <span className="mono small wb-editor-path" title={path}>
+            {path}
+          </span>
+          <div className="wb-inline-actions">
+            <CopyButton text={path} label="Copy path" />
+            <button type="button" className="ghost" onClick={() => void loadPath(path)} disabled={busy}>
+              Reload
+            </button>
+          </div>
+        </div>
+      ) : null}
 
-        {loadedText !== null ? (
-          <Panel
-            title="Config text"
-            fill
-            aside={dirty ? <Badge tone="warn">unsaved</Badge> : <Badge tone="ok">saved</Badge>}
-          >
-            <textarea
-              className="code-editor"
-              value={text}
-              spellCheck={false}
-              onChange={(event) => setText(event.target.value)}
-              aria-label="OpenSSL config text"
-            />
-            <div className="actions">
-              <button type="button" className="primary" onClick={save} disabled={busy || !dirty}>
-                Save
-              </button>
-              <button
-                type="button"
-                className="ghost"
-                onClick={() => setText(loadedText)}
-                disabled={!dirty}
-              >
-                Revert
-              </button>
-            </div>
-            <span className="hint">
-              Saving keeps the previous contents as <code>{path}.bak</code>.
-            </span>
-          </Panel>
-        ) : null}
-      </div>
-
-      <div className="pane">
-        {error ? (
-          <Banner tone="danger" title="Config error">
-            {error}
-          </Banner>
-        ) : null}
-        {notice ? (
-          <Banner tone="ok" title="Written">
-            {notice}
-          </Banner>
-        ) : null}
-        {summary ? <ConfigSummaryPanel summary={summary} /> : null}
-        {!error && !summary ? (
-          <Empty
-            title="No config loaded"
-            detail="Point at a .cnf to read its subject, SANs, and key size — and to edit it in place."
+      {loadedText !== null ? (
+        <Panel
+          title="Config text"
+          fill
+          aside={dirty ? <Badge tone="warn">unsaved</Badge> : <Badge tone="ok">saved</Badge>}
+        >
+          <textarea
+            className="code-editor"
+            value={text}
+            spellCheck={false}
+            onChange={(event) => setText(event.target.value)}
+            aria-label="OpenSSL config text"
           />
-        ) : null}
-      </div>
+          <div className="actions">
+            <button type="button" className="primary" onClick={save} disabled={busy || !dirty}>
+              Save
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => setText(loadedText)}
+              disabled={!dirty}
+            >
+              Revert
+            </button>
+          </div>
+          <span className="hint">
+            Saving keeps the previous contents as <code>{path}.bak</code>.
+          </span>
+        </Panel>
+      ) : embedded && !error ? (
+        <Empty
+          title="Select an OpenSSL config"
+          detail="Choose a .cnf file from the list on the left to inspect and edit it."
+        />
+      ) : null}
     </div>
+  );
+
+  const summaryPane = (
+    <div className="wb-summary-pane">
+      {error ? (
+        <Banner tone="danger" title="Config error">
+          {error}
+        </Banner>
+      ) : null}
+      {notice ? (
+        <Banner tone="ok" title="Written">
+          {notice}
+        </Banner>
+      ) : null}
+      {summary ? <ConfigSummaryPanel summary={summary} /> : null}
+      {!error && !summary ? (
+        <Empty
+          title="No config loaded"
+          detail="Point at a .cnf to read its subject, SANs, and key size — and to edit it in place."
+        />
+      ) : null}
+    </div>
+  );
+
+  return (
+    <ResizableSplit
+      storageKey="ssl-toolbox.config-summary-width"
+      side="right"
+      defaultSize={350}
+      minSize={260}
+      maxSize={560}
+      dividerLabel="Resize config summary panel"
+      first={editorPane}
+      second={summaryPane}
+    />
   );
 }
 

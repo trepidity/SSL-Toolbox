@@ -6,6 +6,7 @@ import {
   type ContextMenuEntry,
   type ContextMenuState,
 } from "../components/ContextMenu";
+import { ResizableSplit } from "../components/ResizableSplit";
 import type { KeysetRecord, KeysetStatus, WorkbenchInventory } from "../lib/types";
 import { shellQuote, type WorkbenchNavTarget } from "../lib/workbenchNav";
 
@@ -380,9 +381,16 @@ export function KeysetsWorkbench({
   }
 
   return (
-    <div className="wb-split">
-      {/* Left: Collection Panel */}
-      <section className="wb-col wb-col-main" aria-label="Keysets and keystores collection">
+    <>
+      <ResizableSplit
+        storageKey="ssl-toolbox.keyset-inspector-width"
+        side="right"
+        defaultSize={410}
+        minSize={320}
+        maxSize={680}
+        dividerLabel="Resize keyset inspector"
+        first={
+          <section className="wb-col" aria-label="Keysets and keystores collection">
         <div className="wb-title-rail">
           <span className="wb-title-text">Keysets &amp; Stores</span>
           <div className="wb-title-meta">
@@ -520,9 +528,9 @@ export function KeysetsWorkbench({
           </div>
         </div>
       </section>
-
-      {/* Right: Keyset Inspector Sub-panel */}
-      <aside className="wb-col wb-col-inspector" aria-label="Selected keyset inspector">
+        }
+        second={
+          <aside className="wb-col wb-col-inspector" aria-label="Selected keyset inspector">
         <div className="wb-title-rail">
           <span className="wb-title-text">Keyset Inspector</span>
           {selected?.csrCertSpkiMatch === true ? (
@@ -729,9 +737,11 @@ export function KeysetsWorkbench({
             </div>
           </>
         )}
-      </aside>
+          </aside>
+        }
+      />
       <ContextMenu menu={contextMenu} onClose={() => setContextMenu(null)} />
-    </div>
+    </>
   );
 }
 

@@ -2,6 +2,7 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useMemo, useState } from "react";
 import { Badge, Empty } from "../components";
 import { ContextMenu, type ContextMenuState } from "../components/ContextMenu";
+import { ResizableSplit } from "../components/ResizableSplit";
 import type { ConfigRecord, WorkbenchInventory } from "../lib/types";
 import type { WorkbenchNavTarget } from "../lib/workbenchNav";
 import { EditConfigView } from "./ConfigEdit";
@@ -47,9 +48,16 @@ export function ConfigsWorkbench({
   );
 
   return (
-    <div className="wb-split">
-      {/* Left: Config Collection */}
-      <section className="wb-col wb-col-config-list" aria-label="OpenSSL configurations">
+    <>
+      <ResizableSplit
+        storageKey="ssl-toolbox.config-list-width"
+        side="left"
+        defaultSize={260}
+        minSize={190}
+        maxSize={420}
+        dividerLabel="Resize config list sidebar"
+        first={
+          <section className="wb-col" aria-label="OpenSSL configurations">
         <div className="wb-title-rail">
           <span className="wb-title-text">OpenSSL Configs (.cnf)</span>
           <span className="mono muted">{filtered.length}</span>
@@ -177,32 +185,34 @@ export function ConfigsWorkbench({
           </div>
         </div>
       </section>
-
-      {/* Right: Editor & Parsed Summary */}
-      <section className="wb-col wb-col-flex" aria-label="OpenSSL config editor">
-        <div className="wb-title-rail">
-          <span className="wb-title-text">Config Editor &amp; Schema Summary</span>
-          {activePath ? (
-            <button
-              type="button"
-              className="wb-rail-btn"
-              onClick={() =>
-                onNavigate({
-                  route: "recipes",
-                  recipeTab: "csr",
-                  configPath: activePath,
-                })
-              }
-            >
-              Generate CSR →
-            </button>
-          ) : null}
-        </div>
-        <div className="wb-scroll-body" style={{ padding: 16 }}>
-          <EditConfigView initialPath={activePath} onSaved={onSaved} />
-        </div>
-      </section>
+        }
+        second={
+          <section className="wb-col" aria-label="OpenSSL config editor">
+            <div className="wb-title-rail">
+              <span className="wb-title-text">Config Editor &amp; Schema Summary</span>
+              {activePath ? (
+                <button
+                  type="button"
+                  className="wb-rail-btn"
+                  onClick={() =>
+                    onNavigate({
+                      route: "recipes",
+                      recipeTab: "csr",
+                      configPath: activePath,
+                    })
+                  }
+                >
+                  Generate CSR →
+                </button>
+              ) : null}
+            </div>
+            <div className="wb-col-body-fill">
+              <EditConfigView initialPath={activePath} embedded onSaved={onSaved} />
+            </div>
+          </section>
+        }
+      />
       <ContextMenu menu={contextMenu} onClose={() => setContextMenu(null)} />
-    </div>
+    </>
   );
 }
