@@ -48,7 +48,14 @@ async fn run_op(request: OpRequest) -> CmdResult<OpOutcome> {
     // Operations are blocking (OpenSSL, sockets, disk). Move them off the async
     // runtime so a slow TLS scan cannot stall the IPC thread and freeze the UI.
     tauri::async_runtime::spawn_blocking(move || {
-        let result = ssl_toolbox_ops::run(request).map_err(flatten)?;
+        let include_network_cause = matches!(request, OpRequest::VerifyEndpoint { .. });
+        let result = ssl_toolbox_ops::run(request).map_err(|error| {
+            if include_network_cause {
+                format!("{error:#}")
+            } else {
+                flatten(error)
+            }
+        })?;
         record_job(result.job);
         Ok(result.outcome)
     })

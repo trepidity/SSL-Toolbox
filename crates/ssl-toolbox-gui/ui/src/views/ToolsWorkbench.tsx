@@ -52,7 +52,7 @@ export function HostVerifyWorkbench({
         ))}
       </div>
 
-      <div className="wb-scroll-body" style={{ padding: 16 }}>
+      <div className="wb-col-body-fill">
         <VerifyView
           key={`${protocol}-${initialHost}`}
           protocol={protocol}

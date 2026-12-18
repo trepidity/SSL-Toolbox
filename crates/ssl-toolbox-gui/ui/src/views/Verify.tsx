@@ -4,6 +4,7 @@ import {
   Banner,
   CertChain,
   Checkbox,
+  CopyButton,
   Empty,
   Field,
   Panel,
@@ -12,8 +13,10 @@ import {
   SubmitButton,
   ValidationChecks,
 } from "../components";
+import { ResizableSplit } from "../components/ResizableSplit";
 import { clearSecrets, useSecret } from "../lib/secrets";
 import { useOp } from "../lib/useOp";
+import { shellQuote } from "../lib/workbenchNav";
 import type {
   CryptoAssessment,
   EndpointProtocol,
@@ -156,11 +159,30 @@ export function VerifyView({
   }
 
   const found = op.outcome?.outcome === "endpointVerified" ? op.outcome : null;
+  const cliSubcommand =
+    protocol === "sqlServer" ? "verify-sql-server" : `verify-${protocol}`;
+  const cliPreview = [
+    "ssl-toolbox",
+    cliSubcommand,
+    shellQuote(host || "example.com"),
+    port && Number(port) !== DEFAULT_PORT[protocol] ? `--port ${port}` : "",
+    !verify ? "--no-verify" : "",
+    fullScan ? "--full-scan" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
-    <div className="main-body">
-      <div className="pane">
-        <form className="form" onSubmit={submit}>
+    <ResizableSplit
+      storageKey="ssl-toolbox.verify-split-width"
+      side="left"
+      defaultSize={380}
+      minSize={290}
+      maxSize={580}
+      dividerLabel="Resize host verify form and results"
+      first={
+        <div className="wb-form-pane">
+          <form className="form" onSubmit={submit}>
           <Field label="Host" hint="A full URL works — scheme, path, and credentials are stripped.">
             <input
               type="text"
@@ -241,15 +263,23 @@ export function VerifyView({
               disabled={!host || (exportCerts && !exportDir)}
             />
           </div>
-          {fullScan ? (
-            <span className="hint">
-              A full scan opens one connection per cipher suite and can take a minute.
-            </span>
-          ) : null}
-        </form>
-      </div>
-
-      <div className="pane">
+            {fullScan ? (
+              <span className="hint">
+                A full scan opens one connection per cipher suite and can take a minute.
+              </span>
+            ) : null}
+          </form>
+          <div className="wb-cli-box" style={{ marginTop: 16 }}>
+            <div className="wb-cli-head">
+              <span>Equivalent CLI</span>
+              <CopyButton text={cliPreview} label="Copy CLI" />
+            </div>
+            <code className="mono">{cliPreview}</code>
+          </div>
+        </div>
+      }
+      second={
+        <div className="wb-results-pane">
         {op.error ? (
           <Banner tone="danger" title="Could not verify endpoint">
             {op.error}
@@ -429,7 +459,8 @@ export function VerifyView({
             detail="Connects, reports the negotiated cipher and full certificate chain, and diffs the result against the last time you checked."
           />
         ) : null}
-      </div>
-    </div>
+        </div>
+      }
+    />
   );
 }
